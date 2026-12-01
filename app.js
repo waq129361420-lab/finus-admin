@@ -213,10 +213,42 @@ function confirmMonth(m, action) {
   document.body.append(box);
 }
 
+// V142 預約完成通知: one switch per designer. Pushes use the designer's paid LINE message quota.
+const NOTIFY_HELP = [
+  '打開：客人在 isoPOS 送出預約、系統每小時核對到之後（10:07～22:07），自動傳一則「預約完成囉！」給客人，裡面有日期、時間、服務和提醒。',
+  '關閉：不會自動傳，請你自己在 LINE 回覆客人「約好囉」。',
+  '每則通知會用掉 1 則 LINE 官方帳號的主動訊息（付費方案的則數）。沒有付費方案、或則數不夠的，建議關閉。',
+  '則數快用完時，系統會自動停發、改回手動回覆，不會多收費。同一筆預約只會通知一次。',
+  '打開後，只有之後才確認的預約會收到通知，以前的不會補發。'];
+function notifyCard(d) {
+  const on = d.confirm_notify === true, m = d.notify_month || {};
+  return card(`${d.name} 的預約完成通知`,
+    h('div', {class: 'item'}, h('div', null, h('strong', null, '預約成功自動通知客人'),
+        h('div', {class: 'muted small'}, `這個月已通知 ${m.sent ?? 0} 則` + ((m.skipped ?? 0) ? `，${m.skipped} 則沒發出（請手動回覆）` : ''))),
+      h('div', {class: 'row'}, h('span', {class: 'tag' + (on ? '' : ' warn')}, on ? '已打開' : '已關閉'),
+        h('button', {class: 'btn', onclick: () => confirmNotify(d, !on)}, on ? '關閉' : '打開'))),
+    h('ul', {class: 'muted small'}, ...NOTIFY_HELP.map(t => h('li', null, t))));
+}
+function confirmNotify(d, on) {
+  const close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(on ? '打開預約完成通知？' : '關閉預約完成通知？',
+      h('p', null, on ? '之後確認的預約，系統會自動傳「預約完成囉！」給客人，每則用掉 1 則 LINE 主動訊息。' : '之後不會自動傳通知，請你自己回覆客人。'),
+      h('p', {class: 'muted small'}, on ? '「還差最後一步喔」卡片也會改成：收到「預約完成」通知，就算約好囉。' : '「還差最後一步喔」卡片會改回：峻確認後，才算約好喔。'),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => {
+          e.target.disabled = true;
+          try { await api('/confirm-notify', {method: 'POST', body: JSON.stringify({designer: d.id, on})}); close(); delete cache.overview; go('settings'); }
+          catch (err) { close(); fail(err); }
+        }}, on ? '打開' : '關閉'))));
+  document.body.append(box);
+}
+
 async function settings() {
   // /months arrives with backend V131; until then the settings page still works without the card.
   const [{designers: list}, monthsRes] = await Promise.all([cache.overview || api('/overview'), api('/months').catch(err => { if (err?.code === 401) throw err; return null; })]);
-  show(...(monthsRes ? [monthsCard(monthsRes.months)] : []), ...(list || []).map(d => {
+  // confirm_notify arrives with backend V142; before that the card is not shown.
+  show(...(monthsRes ? [monthsCard(monthsRes.months)] : []), ...(list || []).filter(d => typeof d.confirm_notify === 'boolean').map(notifyCard), ...(list || []).map(d => {
     const st = d.settings, v = st?.template_values || {}, w = st?.personal_rules?.weekendEarlyCut;
     if (!st) return card(d.name, h('p', {class: 'muted'}, '還沒有設定。'));
     return card(`${d.name} 的預約規則`, rows([
@@ -289,6 +321,8 @@ function demo(path, init) {
     settings: {template: 'shop-standard', template_values: {cutSlots: ['12:30', '13:30', '14:30', '15:30', '16:30', '17:30', '18:00', '18:30', '19:00', '19:30'],
       permColorSlots: ['12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], sameDayCutoffMinutes: 30}, personal_rules: {weekendEarlyCut: {starts: ['12:30', '13:30', '14:30', '15:30'], releaseWeekday: 3}}}};
   if (path === '/designer-status') { jun.status = JSON.parse(init.body).status; return Promise.resolve({ok: true}); }
+  if (jun.confirm_notify === undefined) { jun.confirm_notify = false; jun.notify_month = {sent: 0, skipped: 0}; }
+  if (path === '/confirm-notify') { jun.confirm_notify = JSON.parse(init.body).on; return Promise.resolve({ok: true}); }
   if (path === '/overview') return Promise.resolve({designers: [jun], status: {now: new Date().toISOString(), snapshot_newest: iso(0, 3), snapshot_expires: iso(1, 9),
     past_daily_due: true, refreshed_today: true, stale_working_days: 0, open_cut_days: 22, months: [day(0).slice(0, 7)], held_slots: 3, waiting_for_jun: 2,
     line_events_24h: 41, links_24h: 6, designer_status: jun.status, alert_sent_today: false,
