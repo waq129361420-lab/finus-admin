@@ -134,9 +134,28 @@ async function waiting() {
   const {waiting: list} = await api('/waiting');
   show(card(`等峻回覆 ${list?.length ?? 0} 位`,
     h('p', {class: 'muted small'}, '客人選了「等峻回覆」後，小幫手不會回他。你在 LINE 回完、事情處理好了，按「已回覆」，小幫手就會恢復回覆這位客人。'),
+    ...(list?.filter(w => w.ref).length > 1 ? [h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => confirmResolveAll(list.filter(w => w.ref))}, `全部已回覆（${list.filter(w => w.ref).length} 位）`))] : []),
     ...(list?.length ? list.map(w => h('div', {class: 'item'},
       h('div', null, h('div', null, w.name), h('div', {class: 'muted small'}, '已等 ' + ago(w.since))),
       w.ref ? h('button', {class: 'btn', onclick: () => confirmResolve(w)}, '已回覆') : null)) : [h('p', {class: 'muted'}, '目前沒有。')])));
+}
+
+function confirmResolveAll(items) {
+  const close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(`這 ${items.length} 位都回覆完了嗎？`,
+      h('p', null, `按下後，清單上這 ${items.length} 位客人之後傳訊息，都會由小幫手自動回覆。`),
+      h('p', {class: 'muted small'}, '只會處理現在畫面上的這幾位；打開這頁之後才新來的客人，會留在清單上。'),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => {
+          e.target.disabled = true;
+          try {
+            const r = await api('/waiting/resolve-all', {method: 'POST', body: JSON.stringify({refs: items.map(w => w.ref)})});
+            close(); await go('waiting');
+            if (r?.changed > 0) main.prepend(h('div', {class: 'demo'}, `已處理 ${r.resolved} 位；有 ${r.changed} 位剛剛又按了「等峻回覆」，留在清單上。`));
+          } catch (err) { close(); fail(err); }
+        }}, '全部已回覆'))));
+  document.body.append(box);
 }
 
 function confirmResolve(w) {
@@ -238,8 +257,9 @@ function demo(path, init) {
     line_events_24h: 41, links_24h: 6, designer_status: jun.status, alert_sent_today: false,
     jobs: {'jun-retention-cleanup': {status: 'succeeded', at: iso(0, -5)}, 'jun-snapshot-alert': {status: 'succeeded', at: iso(0, 5)}}}});
   if (path === '/holds') return Promise.resolve({holds: [{day: day(2), time: '13:30:00', service: '洗剪', link: 'active'}, {day: day(2), time: '18:00:00', service: '染髮', link: 'expired'}, {day: day(5), time: '15:30:00', service: '洗剪', link: 'none'}]});
-  cache.demoWaiting ||= [{ref: 'demoRef000000000000001', name: '林○○', since: iso(0, -2)}, {ref: 'demoRef000000000000002', name: '陳○○', since: iso(-1, 0)}];
+  cache.demoWaiting ||= [{ref: 'demoRef000000000000001', name: '林小美', since: iso(0, -2)}, {ref: 'demoRef000000000000002', name: '陳大文', since: iso(-1, 0)}];
   if (path === '/waiting') return Promise.resolve({waiting: cache.demoWaiting});
+  if (path === '/waiting/resolve-all') { const refs = new Set(JSON.parse(init.body).refs); const n = cache.demoWaiting.filter(w => refs.has(w.ref)).length; cache.demoWaiting = cache.demoWaiting.filter(w => !refs.has(w.ref)); return Promise.resolve({ok: true, resolved: n, changed: 0}); }
   if (path === '/waiting/resolve') { const ref = JSON.parse(init.body).ref; cache.demoWaiting = cache.demoWaiting.filter(w => w.ref !== ref); return Promise.resolve({ok: true}); }
   return Promise.reject(Object.assign(Error('not_found'), {code: 404}));
 }
