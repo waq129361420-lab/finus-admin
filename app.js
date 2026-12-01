@@ -1,3 +1,4 @@
+// Copyright (c) 2026 FINUS SALON (JUN). All rights reserved. Proprietary; see LICENSE.
 // FINUS owner backend (front end). Static page; all data comes from the finus-admin Edge function after
 // LINE Login proves the viewer is the owner. Nothing here is secret. DOM is built with textContent only.
 (() => {
