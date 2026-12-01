@@ -1,0 +1,207 @@
+// FINUS owner backend (front end). Static page; all data comes from the finus-admin Edge function after
+// LINE Login proves the viewer is the owner. Nothing here is secret. DOM is built with textContent only.
+(() => {
+'use strict';
+const CFG = window.FINUS_ADMIN_CONFIG || {};
+const DEMO = new URLSearchParams(location.search).has('demo');
+const main = document.getElementById('main');
+const tabs = document.getElementById('tabs');
+const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+const JOB = {succeeded: '正常', failed: '失敗', running: '執行中'};
+const STATUS = {active: '使用中', paused: '已暫停', left: '已停用', draft: '設定中'};
+const LINK = {active: '連結有效', expired: '連結過期', issuing: '連結產生中', none: '還沒發連結'};
+let token = null, current = 'overview', cache = {};
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+const show = (...nodes) => { main.replaceChildren(...(DEMO ? [h('div', {class: 'demo'}, '示範模式：以下是假資料，不是正式資料。')] : []), ...nodes); };
+const card = (title, ...kids) => h('section', {class: 'card'}, title ? h('h2', null, title) : null, ...kids);
+const rows = list => h('dl', {class: 'rows'}, list.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
+const store = {get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} }};
+
+const TAIPEI = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+function dayLabel(day) {
+  const m = String(day || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${Number(m[2])}/${Number(m[3])}（${WEEK[new Date(day + 'T00:00:00Z').getUTCDay()]}）` : String(day || '');
+}
+function when(value) {
+  const t = Date.parse(value || ''); if (!Number.isFinite(t)) return null;
+  const p = Object.fromEntries(TAIPEI.formatToParts(new Date(t)).map(x => [x.type, x.value]));
+  return `${dayLabel(`${p.year}-${p.month}-${p.day}`)} ${p.hour}:${p.minute}`;
+}
+function ago(value) {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(value)) / 60000));
+  if (!Number.isFinite(m)) return '';
+  return m < 60 ? `${m} 分鐘` : m < 1440 ? `${Math.floor(m / 60)} 小時` : `${Math.floor(m / 1440)} 天`;
+}
+const hhmm = t => String(t || '').slice(0, 5);
+
+// Same rules as the LINE 「狀態」 card (runtime/owner-status.mjs in finus-jun-booking).
+function summarize(s) {
+  const issues = [], now = Date.now(), expires = Date.parse(s?.snapshot_expires || '');
+  if (!s || !s.snapshot_newest) issues.push('目前沒有空位資料');
+  else if (!Number.isFinite(expires) || expires <= now) issues.push('空位資料已過期，客人看不到可約時段');
+  else if (s.past_daily_due && !s.refreshed_today) issues.push(s.stale_working_days > 0 ? `今天有 ${s.stale_working_days} 個上班日的空位沒更新` : '今天 11:30 的空位更新還沒跑');
+  if (s && s.designer_status !== 'active') issues.push('LINE 自動回覆目前是關閉的');
+  for (const [name, label] of [['jun-retention-cleanup', '自動清理'], ['jun-snapshot-alert', '過期警報']])
+    if (s?.jobs?.[name]?.status === 'failed') issues.push(`${label}上次執行失敗`);
+  return issues;
+}
+const job = (s, name) => { const j = s?.jobs?.[name]; return j?.status ? `${JOB[j.status] || j.status}${when(j.at) ? '（' + when(j.at) + '）' : ''}` : '尚未執行'; };
+
+async function api(path, init = {}) {
+  if (DEMO) return demo(path, init);
+  const r = await fetch(CFG.API_BASE + path, {...init, headers: {'content-type': 'application/json', ...(token ? {authorization: 'Bearer ' + token} : {}), ...(init.headers || {})}});
+  if (r.status === 401) { store.set('finus-admin-token', null); token = null; throw Object.assign(Error('unauthorized'), {code: 401}); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(Error(body.error || 'error'), {code: r.status, body});
+  return body;
+}
+
+// ---------- screens ----------
+async function overview() {
+  const {status: s, designers} = cache.overview = await api('/overview');
+  const issues = summarize(s);
+  const months = Array.isArray(s?.months) && s.months.length ? s.months.map(m => Number(m.slice(5)) + '月').join('、') : '沒有';
+  show(
+    card(null, h('p', {class: 'head ' + (issues.length ? 'warn' : 'ok')}, issues.length ? '需要注意' : '一切正常'),
+      issues.map(t => h('p', {class: 'issue'}, '・' + t)),
+      h('p', {class: 'muted small'}, '更新時間 ' + (when(s?.now) || '—'))),
+    h('div', {class: 'grid'},
+      card('未確認保留', h('div', {class: 'big'}, s?.held_slots ?? 0), h('div', {class: 'muted small'}, '筆，會擋住時段')),
+      card('等峻回覆', h('div', {class: 'big'}, s?.waiting_for_jun ?? 0), h('div', {class: 'muted small'}, '位客人'))),
+    card('空位資料', rows([
+      ['最舊空位', when(s?.snapshot_newest) || '沒有資料'], ['有效到', when(s?.snapshot_expires) || '—'],
+      ['可約天數', `${s?.open_cut_days ?? 0} 天`], ['開放月份', months]])),
+    card('近 24 小時', rows([['LINE 互動', `${s?.line_events_24h ?? 0} 次`], ['預約連結', `${s?.links_24h ?? 0} 個`]])),
+    card('自動排程', rows([['自動清理', job(s, 'jun-retention-cleanup')], ['過期警報', s?.alert_sent_today ? '今天已通知你' : job(s, 'jun-snapshot-alert')],
+      ['自動回覆', STATUS[s?.designer_status] || '未知']])),
+    h('p', {class: 'muted small'}, `設計師 ${designers?.length ?? 0} 位。要改規則或開放月份，請直接跟 Claude 說。`)
+  );
+}
+
+async function designers() {
+  const {designers: list} = cache.overview || await api('/overview');
+  show(
+    ...(list || []).map(d => {
+      const on = d.status === 'active', can = d.status === 'active' || d.status === 'paused';
+      return card(null,
+        h('div', {class: 'row'},
+          h('div', null, h('div', {class: 'head'}, d.name || d.id), h('div', {class: 'muted small'}, `${d.store || ''}・${STATUS[d.status] || d.status}・${d.line_connected ? 'LINE 已連接' : 'LINE 未連接'}`)),
+          h('button', {class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-label': 'LINE 自動回覆', disabled: !can, onclick: () => confirmSwitch(d, on ? 'paused' : 'active')})),
+        h('p', {class: 'muted small'}, can ? (on ? '自動回覆開著：客人在 LINE 可以自己約。' : '自動回覆關著：LINE 官方帳號照常收訊息，但小幫手不回。') : '這位設計師還沒啟用，開關不能用。'));
+    }),
+    card('VJ', h('p', {class: 'muted small'}, 'VJ 目前還在 GPT 的試營運系統上，還沒搬過來，這裡先不顯示她的開關。'))
+  );
+}
+
+function confirmSwitch(d, status) {
+  const close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(status === 'paused' ? `關閉 ${d.name} 的自動回覆？` : `打開 ${d.name} 的自動回覆？`,
+      h('p', null, status === 'paused' ? '關閉後，客人傳訊息小幫手不會回，要你自己回。已經約好的不受影響。' : '打開後，小幫手會照規則回覆客人、提供可約時段。'),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => {
+          e.target.disabled = true;
+          try { await api('/designer-status', {method: 'POST', body: JSON.stringify({designer: d.id, status})}); cache = {}; close(); go('designers'); }
+          catch (err) { close(); fail(err); }
+        }}, '確定'))));
+  document.body.append(box);
+}
+
+async function holds() {
+  const {holds: list} = await api('/holds');
+  if (!list?.length) return show(card('未確認保留', h('p', {class: 'muted'}, '目前沒有。')));
+  const byDay = {};
+  for (const x of list) (byDay[x.day] ||= []).push(x);
+  show(card(`未確認保留 ${list.length} 筆`, h('p', {class: 'muted small'}, '客人在 LINE 選了時段、你還沒在 isoPOS 確認。這些時段會一直被擋住，系統不會自動放掉。請在 isoPOS 確認或取消。'),
+    ...Object.entries(byDay).flatMap(([day, items]) => [h('div', {class: 'day'}, dayLabel(day)),
+      ...items.map(x => h('div', {class: 'item'}, h('div', null, h('strong', null, hhmm(x.time)), ' ', x.service || ''),
+        h('span', {class: 'tag' + (x.link === 'expired' || x.link === 'none' ? ' warn' : '')}, LINK[x.link] || x.link)))])));
+}
+
+async function waiting() {
+  const {waiting: list} = await api('/waiting');
+  show(card(`等峻回覆 ${list?.length ?? 0} 位`, h('p', {class: 'muted small'}, '客人選了「等峻回覆」。名字只顯示第一個字，完整訊息請到 LINE 官方帳號看。'),
+    ...(list?.length ? list.map(w => h('div', {class: 'item'}, h('span', null, w.name), h('span', {class: 'muted small'}, '已等 ' + ago(w.since)))) : [h('p', {class: 'muted'}, '目前沒有。')])));
+}
+
+async function settings() {
+  const {designers: list} = cache.overview || await api('/overview');
+  show(...(list || []).map(d => {
+    const st = d.settings, v = st?.template_values || {}, w = st?.personal_rules?.weekendEarlyCut;
+    if (!st) return card(d.name, h('p', {class: 'muted'}, '還沒有設定。'));
+    return card(`${d.name} 的預約規則`, rows([
+      ['模板', st.template === 'shop-standard' ? '店內標準' : st.template],
+      ['洗剪時段', (v.cutSlots || []).join('、') || '—'],
+      ['燙染時段', (v.permColorSlots || []).join('、') || '—'],
+      ['當天預約', v.sameDayCutoffMinutes ? `開始前 ${v.sameDayCutoffMinutes} 分鐘截止` : '—'],
+      ['上下班', '照預約表上打的上班 / 下班'],
+      ...(w ? [['個人規則', `週六日 ${w.starts.join('、')} 洗剪，當週${WEEK[w.releaseWeekday]}才開放`]] : [])]),
+      h('p', {class: 'muted small'}, '這一版只能看。要改，請直接跟 Claude 說，由你核准後才會上線。'));
+  }));
+}
+
+const SCREENS = {overview, designers, holds, waiting, settings};
+function fail(err) {
+  if (err?.code === 401) return login();
+  show(card('暫時讀不到', h('p', null, err?.code === 403 ? '這個 LINE 帳號沒有後台權限。' : '系統暫時讀不到資料，稍後再試。'),
+    h('button', {class: 'btn', onclick: () => go(current)}, '重新整理')));
+}
+async function go(name) {
+  current = name;
+  for (const b of tabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === name);
+  try { await SCREENS[name](); } catch (err) { fail(err); }
+}
+tabs.addEventListener('click', e => { const t = e.target.closest('button')?.dataset.tab; if (t) go(t); });
+
+// ---------- login ----------
+async function login() {
+  if (DEMO) { tabs.hidden = false; return go('overview'); }
+  if (!CFG.LIFF_ID) return show(card('還沒設定 LINE 登入', h('p', null, '後台要先建立 LINE Login 頻道和 LIFF，Claude 會一步一步帶你做。'),
+    h('p', {class: 'muted small'}, '想先看畫面：網址後面加 ?demo=1')));
+  if (!window.liff) return fail({});
+  try {
+    await liff.init({liffId: CFG.LIFF_ID});
+    if (!liff.isLoggedIn()) return liff.login({redirectUri: location.href.split('#')[0]});
+    token = store.get('finus-admin-token');
+    if (!token) {
+      const idToken = liff.getIDToken();
+      if (!idToken) return liff.login({redirectUri: location.href.split('#')[0]});
+      const r = await api('/session', {method: 'POST', body: JSON.stringify({idToken})});
+      token = r.token; store.set('finus-admin-token', token);
+    }
+    tabs.hidden = false;
+    go('overview');
+  } catch (err) {
+    if (err?.code === 401 && /login_failed/.test(err?.body?.error || '')) { try { liff.logout(); } catch {} }
+    fail(err);
+  }
+}
+
+// ---------- demo data (fake; only with ?demo=1) ----------
+function demo(path, init) {
+  const iso = (d, h) => { const t = new Date(); t.setUTCDate(t.getUTCDate() + d); t.setUTCHours(h, 0, 0, 0); return t.toISOString(); };
+  const day = d => iso(d, 0).slice(0, 10);
+  const jun = cache.demoJun ||= {id: 'jun', name: 'JUN', store: 'FINUS 1 店', status: 'active', line_connected: true,
+    settings: {template: 'shop-standard', template_values: {cutSlots: ['12:30', '13:30', '14:30', '15:30', '16:30', '17:30', '18:00', '18:30', '19:00', '19:30'],
+      permColorSlots: ['12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], sameDayCutoffMinutes: 30}, personal_rules: {weekendEarlyCut: {starts: ['12:30', '13:30', '14:30', '15:30'], releaseWeekday: 3}}}};
+  if (path === '/designer-status') { jun.status = JSON.parse(init.body).status; return Promise.resolve({ok: true}); }
+  if (path === '/overview') return Promise.resolve({designers: [jun], status: {now: new Date().toISOString(), snapshot_newest: iso(0, 3), snapshot_expires: iso(1, 9),
+    past_daily_due: true, refreshed_today: true, stale_working_days: 0, open_cut_days: 22, months: [day(0).slice(0, 7)], held_slots: 3, waiting_for_jun: 2,
+    line_events_24h: 41, links_24h: 6, designer_status: jun.status, alert_sent_today: false,
+    jobs: {'jun-retention-cleanup': {status: 'succeeded', at: iso(0, -5)}, 'jun-snapshot-alert': {status: 'succeeded', at: iso(0, 5)}}}});
+  if (path === '/holds') return Promise.resolve({holds: [{day: day(2), time: '13:30:00', service: '洗剪', link: 'active'}, {day: day(2), time: '18:00:00', service: '染髮', link: 'expired'}, {day: day(5), time: '15:30:00', service: '洗剪', link: 'none'}]});
+  if (path === '/waiting') return Promise.resolve({waiting: [{name: '林○○', since: iso(0, -2)}, {name: '陳○○', since: iso(-1, 0)}]});
+  return Promise.reject(Object.assign(Error('not_found'), {code: 404}));
+}
+
+login();
+})();
