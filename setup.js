@@ -38,14 +38,14 @@ const screens = [
    h('button', {class: 'btn', onclick: () => { S.cut = [...STD.cut]; S.perm = [...STD.perm]; render(); }}, '恢復店內標準'), navBtns()),
  () => card('3 配色', h('p', {class: 'muted small'}, '整組選，不能單獨改顏色。'), h('div', {class: 'pal'}, ...THEMES.map(t => h('button', {class: S.theme === t.id ? 'on' : '', onclick: () => { S.theme = t.id; render(); }},
    h('div', {class: 'bar'}, ...[t.c.surface, ...Object.values(t.svc).map(s => s[0]), ...t.rows, t.c.accent].map(c => h('i', {style: {background: c}}))), h('span', null, t.name)))), preview(['svc']), navBtns()),
- () => card('4 自訂文字', h('p', {class: 'muted small'}, '已經先填好峻現在用的句子，直接在上面改就好；每句最多 60 字，清空就會用回預設句。改完立刻生效，不用核准。'),
+ () => card('4 自訂文字', h('p', {class: 'muted small'}, '已經先填好峻現在用的句子，直接在上面改就好；每句最多 60 字，清空就會用回預設句。改完立刻生效，不用峻核准。'),
    ...FIELDS.map(([k, l, where]) => {
      const val = S[k] == null ? fill(k) : S[k];
      const cnt = h('div', {class: 'cnt'}, val.length + ' / 60');
      return [field(l, h('textarea', {id: 'tx' + k, maxlength: 60, oninput: e => { S[k] = e.target.value; cnt.textContent = e.target.value.length + ' / 60'; }}, val), where), cnt]; }).flat(),
    h('button', {class: 'btn', onclick: () => { for (const [k] of FIELDS) S[k] = null; render(); }}, '全部恢復預設'), navBtns()),
  () => card('5 預覽並完成', h('p', {class: 'muted small'}, '這是客人在 LINE 上會看到的樣子：'), preview(['svc', 'time', 'confirm', 'final', 'wait']), h('h3', null, '設定總整理'), h('dl', {class: 'rows'}, ...[['稱呼', S.name || '（未填）'], ['店別', STORES[S.store].name + ' ' + STORES[S.store].phone], ['isoPOS', S.staff || '（未選）'], ['回覆時間', S.reply], ['洗剪時段', S.cut.length + ' 個'], ['燙染時段', S.perm.length + ' 個'], ['配色', theme().name], ['自訂文字', FIELDS.filter(([k]) => S[k] != null && S[k].trim() && S[k].trim() !== fill(k)).length + ' 句有修改']].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
-   h('button', {class: 'btn primary', onclick: e => { e.target.replaceWith(h('p', {class: 'ok'}, '✓ 設定完成（測試版不會儲存）。正式版：時段和文字立刻生效；第一次開放給客人前，峻會收到通知。')); }}, '完成設定'), navBtns())
+   h('button', {class: 'btn primary', onclick: e => { e.target.replaceWith(h('p', {class: 'ok'}, '✓ 設定完成（測試版不會儲存）。正式版：完成後直接開放給客人，不用峻核准；時段和文字之後也可以隨時自己改。')); }}, '完成設定'), navBtns())
 ];
 function preview(parts) {
  const t = theme(), c = t.c, n = who(), st = STORES[S.store];
