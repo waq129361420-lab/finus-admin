@@ -132,8 +132,30 @@ async function holds() {
 
 async function waiting() {
   const {waiting: list} = await api('/waiting');
-  show(card(`等峻回覆 ${list?.length ?? 0} 位`, h('p', {class: 'muted small'}, '客人選了「等峻回覆」。名字只顯示第一個字，完整訊息請到 LINE 官方帳號看。'),
-    ...(list?.length ? list.map(w => h('div', {class: 'item'}, h('span', null, w.name), h('span', {class: 'muted small'}, '已等 ' + ago(w.since)))) : [h('p', {class: 'muted'}, '目前沒有。')])));
+  show(card(`等峻回覆 ${list?.length ?? 0} 位`,
+    h('p', {class: 'muted small'}, '客人選了「等峻回覆」後，小幫手不會回他。你在 LINE 回完、事情處理好了，按「已回覆」，小幫手就會恢復回覆這位客人。'),
+    ...(list?.length ? list.map(w => h('div', {class: 'item'},
+      h('div', null, h('div', null, w.name), h('div', {class: 'muted small'}, '已等 ' + ago(w.since))),
+      w.ref ? h('button', {class: 'btn', onclick: () => confirmResolve(w)}, '已回覆') : null)) : [h('p', {class: 'muted'}, '目前沒有。')])));
+}
+
+function confirmResolve(w) {
+  const close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(`${w.name} 已經回覆完了嗎？`,
+      h('p', null, '按下後，這位客人之後傳訊息會由小幫手自動回覆。'),
+      h('p', {class: 'muted small'}, '按錯也沒關係：客人再按一次「等峻回覆」就會回到等你的狀態。'),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => {
+          e.target.disabled = true;
+          try { await api('/waiting/resolve', {method: 'POST', body: JSON.stringify({ref: w.ref})}); close(); go('waiting'); }
+          catch (err) {
+            close();
+            if (err?.code === 409) { await go('waiting'); main.prepend(h('div', {class: 'demo'}, '這位客人剛剛又有新動作，清單已更新，請再看一次。')); }
+            else fail(err);
+          }
+        }}, '已回覆'))));
+  document.body.append(box);
 }
 
 async function settings() {
@@ -216,7 +238,9 @@ function demo(path, init) {
     line_events_24h: 41, links_24h: 6, designer_status: jun.status, alert_sent_today: false,
     jobs: {'jun-retention-cleanup': {status: 'succeeded', at: iso(0, -5)}, 'jun-snapshot-alert': {status: 'succeeded', at: iso(0, 5)}}}});
   if (path === '/holds') return Promise.resolve({holds: [{day: day(2), time: '13:30:00', service: '洗剪', link: 'active'}, {day: day(2), time: '18:00:00', service: '染髮', link: 'expired'}, {day: day(5), time: '15:30:00', service: '洗剪', link: 'none'}]});
-  if (path === '/waiting') return Promise.resolve({waiting: [{name: '林○○', since: iso(0, -2)}, {name: '陳○○', since: iso(-1, 0)}]});
+  cache.demoWaiting ||= [{ref: 'demoRef000000000000001', name: '林○○', since: iso(0, -2)}, {ref: 'demoRef000000000000002', name: '陳○○', since: iso(-1, 0)}];
+  if (path === '/waiting') return Promise.resolve({waiting: cache.demoWaiting});
+  if (path === '/waiting/resolve') { const ref = JSON.parse(init.body).ref; cache.demoWaiting = cache.demoWaiting.filter(w => w.ref !== ref); return Promise.resolve({ok: true}); }
   return Promise.reject(Object.assign(Error('not_found'), {code: 404}));
 }
 
