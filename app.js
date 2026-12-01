@@ -126,7 +126,9 @@ async function holds() {
   for (const x of list) (byDay[x.day] ||= []).push(x);
   show(card(`未確認保留 ${list.length} 筆`, h('p', {class: 'muted small'}, '客人在 LINE 選了時段、你還沒在 isoPOS 確認。這些時段會一直被擋住，系統不會自動放掉。請在 isoPOS 確認或取消。'),
     ...Object.entries(byDay).flatMap(([day, items]) => [h('div', {class: 'day'}, dayLabel(day)),
-      ...items.map(x => h('div', {class: 'item'}, h('div', null, h('strong', null, hhmm(x.time)), ' ', x.service || ''),
+      ...items.map(x => h('div', {class: 'item'},
+        h('div', null, h('div', null, h('strong', null, hhmm(x.time)), ' ', x.name || ''),
+          h('div', {class: 'muted small'}, (Array.isArray(x.items) && x.items.length ? x.items.join('＋') : x.service || ''))),
         h('span', {class: 'tag' + (x.link === 'expired' || x.link === 'none' ? ' warn' : '')}, LINK[x.link] || x.link)))])));
 }
 
@@ -256,7 +258,7 @@ function demo(path, init) {
     past_daily_due: true, refreshed_today: true, stale_working_days: 0, open_cut_days: 22, months: [day(0).slice(0, 7)], held_slots: 3, waiting_for_jun: 2,
     line_events_24h: 41, links_24h: 6, designer_status: jun.status, alert_sent_today: false,
     jobs: {'jun-retention-cleanup': {status: 'succeeded', at: iso(0, -5)}, 'jun-snapshot-alert': {status: 'succeeded', at: iso(0, 5)}}}});
-  if (path === '/holds') return Promise.resolve({holds: [{day: day(2), time: '13:30:00', service: '洗剪', link: 'active'}, {day: day(2), time: '18:00:00', service: '染髮', link: 'expired'}, {day: day(5), time: '15:30:00', service: '洗剪', link: 'none'}]});
+  if (path === '/holds') return Promise.resolve({holds: [{day: day(2), time: '13:30:00', service: '洗剪', items: ['洗剪', '護髮'], name: '林小美', link: 'active'}, {day: day(2), time: '18:00:00', service: '燙染', items: ['染髮', '漂髮'], name: '陳大文', link: 'expired'}, {day: day(5), time: '15:30:00', service: '洗剪', items: null, name: '客人', link: 'none'}]});
   cache.demoWaiting ||= [{ref: 'demoRef000000000000001', name: '林小美', since: iso(0, -2)}, {ref: 'demoRef000000000000002', name: '陳大文', since: iso(-1, 0)}];
   if (path === '/waiting') return Promise.resolve({waiting: cache.demoWaiting});
   if (path === '/waiting/resolve-all') { const refs = new Set(JSON.parse(init.body).refs); const n = cache.demoWaiting.filter(w => refs.has(w.ref)).length; cache.demoWaiting = cache.demoWaiting.filter(w => !refs.has(w.ref)); return Promise.resolve({ok: true, resolved: n, changed: 0}); }

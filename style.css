@@ -17,7 +17,7 @@ dl.rows dt{color:var(--muted)}dl.rows dd{margin:0;text-align:right;overflow-wrap
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
 .grid .card{margin:0}.big{font-size:28px;font-weight:700}
 .day{font-weight:700;margin:12px 0 4px;color:var(--mocha)}
-.item{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 .item:first-child{border-top:0}
 .tag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--mocha);white-space:nowrap}
 .tag.warn{color:var(--warn)}
