@@ -24,7 +24,10 @@ function h(tag, attrs, ...kids) {
 const show = (...nodes) => { main.replaceChildren(...(DEMO ? [h('div', {class: 'demo'}, '示範模式：以下是假資料，不是正式資料。')] : []), ...nodes); };
 const card = (title, ...kids) => h('section', {class: 'card'}, title ? h('h2', null, title) : null, ...kids);
 const rows = list => h('dl', {class: 'rows'}, list.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
-const store = {get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} }};
+// The session token is kept on this phone so JUN stays signed in; when it ends, login() renews it silently.
+const box = kind => { try { return window[kind]; } catch { return null; } };
+const mk = kind => ({get: k => { try { return box(kind)?.getItem(k) ?? null; } catch { return null; } }, set: (k, v) => { try { v == null ? box(kind)?.removeItem(k) : box(kind)?.setItem(k, v); } catch {} }});
+const store = mk('localStorage'), once = mk('sessionStorage');
 
 const TAIPEI = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 function dayLabel(day) {
@@ -163,25 +166,38 @@ async function go(name) {
 tabs.addEventListener('click', e => { const t = e.target.closest('button')?.dataset.tab; if (t) go(t); });
 
 // ---------- login ----------
+// JUN should never have to sign in by hand: a stored session is reused, an expired one is renewed with a fresh
+// LINE token, and only if LINE itself needs it does the page hand over to LINE once (guarded against loops).
+let liffReady = false;
+const here = () => location.href.split('#')[0];
+function relogin() {
+  const last = Number(once.get('finus-admin-relogin') || 0);
+  if (Date.now() - last < 120000) return show(card('需要重新登入', h('p', null, '自動登入沒有成功，請關掉這頁再從 LINE 打開一次。')));
+  once.set('finus-admin-relogin', String(Date.now()));
+  try { if (liff.isLoggedIn()) liff.logout(); } catch {}
+  liff.login({redirectUri: here()});
+}
 async function login() {
   if (DEMO) { tabs.hidden = false; return go('overview'); }
   if (!CFG.LIFF_ID) return show(card('還沒設定 LINE 登入', h('p', null, '後台要先建立 LINE Login 頻道和 LIFF，Claude 會一步一步帶你做。'),
     h('p', {class: 'muted small'}, '想先看畫面：網址後面加 ?demo=1')));
   if (!window.liff) return fail({});
   try {
-    await liff.init({liffId: CFG.LIFF_ID});
-    if (!liff.isLoggedIn()) return liff.login({redirectUri: location.href.split('#')[0]});
+    if (!liffReady) { await liff.init({liffId: CFG.LIFF_ID}); liffReady = true; }
+    if (!liff.isLoggedIn()) return liff.login({redirectUri: here()});
     token = store.get('finus-admin-token');
     if (!token) {
       const idToken = liff.getIDToken();
-      if (!idToken) return liff.login({redirectUri: location.href.split('#')[0]});
+      if (!idToken) return relogin();
       const r = await api('/session', {method: 'POST', body: JSON.stringify({idToken})});
       token = r.token; store.set('finus-admin-token', token);
     }
+    once.set('finus-admin-relogin', null);
     tabs.hidden = false;
-    go('overview');
+    go(current);
   } catch (err) {
-    if (err?.code === 401 && /login_failed/.test(err?.body?.error || '')) { try { liff.logout(); } catch {} }
+    // An expired LINE token: get a new one from LINE (automatic inside the LINE app).
+    if (err?.code === 401) return relogin();
     fail(err);
   }
 }
