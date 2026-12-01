@@ -187,9 +187,10 @@ async function login() {
     if (!liff.isLoggedIn()) return liff.login({redirectUri: here()});
     token = store.get('finus-admin-token');
     if (!token) {
-      const idToken = liff.getIDToken();
-      if (!idToken) return relogin();
-      const r = await api('/session', {method: 'POST', body: JSON.stringify({idToken})});
+      // Both LINE credentials: the backend checks the ID token first and the access token as a fallback.
+      const idToken = liff.getIDToken(), accessToken = liff.getAccessToken();
+      if (!idToken && !accessToken) return relogin();
+      const r = await api('/session', {method: 'POST', body: JSON.stringify({idToken, accessToken})});
       token = r.token; store.set('finus-admin-token', token);
     }
     once.set('finus-admin-relogin', null);
