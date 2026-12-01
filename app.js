@@ -72,7 +72,9 @@ async function api(path, init = {}) {
 async function overview() {
   const {status: s, designers} = cache.overview = await api('/overview');
   const issues = summarize(s);
-  const months = Array.isArray(s?.months) && s.months.length ? s.months.map(m => Number(m.slice(5)) + '月').join('、') : '沒有';
+  const ml = list => list.map(m => Number(m.slice(5)) + '月').join('、');
+  const pend = Array.isArray(s?.months_pending) ? s.months_pending : [];
+  const months = (Array.isArray(s?.months) && s.months.length ? ml(s.months) : '沒有') + (pend.length ? `（${ml(pend)}等班表）` : '');
   show(
     card(null, h('p', {class: 'head ' + (issues.length ? 'warn' : 'ok')}, issues.length ? '需要注意' : '一切正常'),
       issues.map(t => h('p', {class: 'issue'}, '・' + t)),
@@ -179,9 +181,39 @@ function confirmResolve(w) {
   document.body.append(box);
 }
 
+const MONTH = {open: '開放中', approved: '已核准・等班表', closed: '未開放'};
+function monthsCard(months) {
+  return card('開放月份',
+    h('p', {class: 'muted small'}, '按「開放」先記下你的核准；GPT 從 isoPOS 載入那個月的班表後，客人才看得到。'),
+    ...(months || []).map(m => h('div', {class: 'item'},
+      h('div', null, h('strong', null, Number(m.month.slice(5)) + '月'), h('div', {class: 'muted small'}, m.month.slice(0, 4) + ' 年')),
+      h('div', {class: 'row'},
+        h('span', {class: 'tag' + (m.status === 'approved' ? ' warn' : '')}, MONTH[m.status] || m.status),
+        m.can_approve ? h('button', {class: 'btn', onclick: () => confirmMonth(m, 'approve')}, '開放') : null,
+        m.can_revoke ? h('button', {class: 'btn', onclick: () => confirmMonth(m, 'revoke')}, '取消核准') : null))));
+}
+
+function confirmMonth(m, action) {
+  const label = Number(m.month.slice(5)) + '月', close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(action === 'approve' ? `開放 ${label}？` : `取消 ${label} 的核准？`,
+      ...(action === 'approve' ? [
+        h('p', null, `請先確認 ${label} 的班表已經在 isoPOS 排好。`),
+        h('p', {class: 'muted small'}, `按下後會記下你的核准。接著請 GPT 載入 ${label} 班表，載入完成後客人才會看到 ${label}。`)]
+       : [h('p', null, `班表還沒載入，取消後 ${label} 回到未開放。`)]),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => {
+          e.target.disabled = true;
+          try { await api('/months/' + action, {method: 'POST', body: JSON.stringify({month: m.month})}); close(); delete cache.overview; go('settings'); }
+          catch (err) { close(); if (err?.code === 409) { await go('settings'); main.prepend(h('div', {class: 'demo'}, '狀態剛剛有變動，已重新整理。')); } else fail(err); }
+        }}, action === 'approve' ? '開放' : '取消核准'))));
+  document.body.append(box);
+}
+
 async function settings() {
-  const {designers: list} = cache.overview || await api('/overview');
-  show(...(list || []).map(d => {
+  // /months arrives with backend V131; until then the settings page still works without the card.
+  const [{designers: list}, monthsRes] = await Promise.all([cache.overview || api('/overview'), api('/months').catch(err => { if (err?.code === 401) throw err; return null; })]);
+  show(...(monthsRes ? [monthsCard(monthsRes.months)] : []), ...(list || []).map(d => {
     const st = d.settings, v = st?.template_values || {}, w = st?.personal_rules?.weekendEarlyCut;
     if (!st) return card(d.name, h('p', {class: 'muted'}, '還沒有設定。'));
     return card(`${d.name} 的預約規則`, rows([
@@ -261,6 +293,14 @@ function demo(path, init) {
   if (path === '/holds') return Promise.resolve({holds: [{day: day(2), time: '13:30:00', service: '洗剪', items: ['洗剪', '護髮'], name: '林小美', link: 'active'}, {day: day(2), time: '18:00:00', service: '燙染', items: ['染髮', '漂髮'], name: '陳大文', link: 'expired'}, {day: day(5), time: '15:30:00', service: '洗剪', items: null, name: '客人', link: 'none'}]});
   cache.demoWaiting ||= [{ref: 'demoRef000000000000001', name: '林小美', since: iso(0, -2)}, {ref: 'demoRef000000000000002', name: '陳大文', since: iso(-1, 0)}];
   if (path === '/waiting') return Promise.resolve({waiting: cache.demoWaiting});
+  const mon = off => { const t = new Date(); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() + off); return t.toISOString().slice(0, 7); };
+  cache.demoMonths ||= [{month: mon(0), status: 'open'}, {month: mon(1), status: 'closed', can_approve: true}, {month: mon(2), status: 'closed'}];
+  if (path === '/months') return Promise.resolve({months: cache.demoMonths});
+  if (path === '/months/approve' || path === '/months/revoke') {
+    const {month} = JSON.parse(init.body), m = cache.demoMonths.find(x => x.month === month), ap = path.endsWith('approve');
+    Object.assign(m, ap ? {status: 'approved', can_approve: false, can_revoke: true} : {status: 'closed', can_approve: true, can_revoke: false});
+    return Promise.resolve({ok: true});
+  }
   if (path === '/waiting/resolve-all') { const refs = new Set(JSON.parse(init.body).refs); const n = cache.demoWaiting.filter(w => refs.has(w.ref)).length; cache.demoWaiting = cache.demoWaiting.filter(w => !refs.has(w.ref)); return Promise.resolve({ok: true, resolved: n, changed: 0}); }
   if (path === '/waiting/resolve') { const ref = JSON.parse(init.body).ref; cache.demoWaiting = cache.demoWaiting.filter(w => w.ref !== ref); return Promise.resolve({ok: true}); }
   return Promise.reject(Object.assign(Error('not_found'), {code: 404}));
