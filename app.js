@@ -104,7 +104,9 @@ async function designers() {
           h('button', {class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-label': 'LINE 自動回覆', disabled: !can, onclick: () => confirmSwitch(d, on ? 'paused' : 'active')})),
         h('p', {class: 'muted small'}, can ? (on ? '自動回覆開著：客人在 LINE 可以自己約。' : '自動回覆關著：LINE 官方帳號照常收訊息，但小幫手不回。') : '這位設計師還沒啟用，開關不能用。'));
     }),
-    card('VJ', h('p', {class: 'muted small'}, 'VJ 目前還在 GPT 的試營運系統上，還沒搬過來，這裡先不顯示她的開關。'))
+    card('VJ', h('p', {class: 'muted small'}, 'VJ 目前還在 GPT 的試營運系統上，還沒搬過來，這裡先不顯示她的開關。')),
+    card('新增設計師', h('p', {class: 'muted small'}, '測試版：可以先把所有自訂項目點一遍（店別、時段、16 組配色、三句話、LINE 預覽）。不會儲存。'),
+      h('a', {class: 'btn primary', href: 'setup.html' + (DEMO ? '?demo=1' : ''), style: 'display:inline-block;text-decoration:none'}, '新增設計師（測試版）'))
   );
 }
 
