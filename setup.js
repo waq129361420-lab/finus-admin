@@ -13,7 +13,7 @@ const DEF = {
  change: '要改時間的話，提前一天跟{n}說就好。',
  notice: '要改期或取消，提前 24 小時 LINE 跟{n}說，不要自己在系統上操作喔。',
  wait: '收到～請直接留下你的需求，我忙完會親自回覆你。'};
-const FIELDS = [['remind', '確認預約時的提醒', '「確認一下預約喔」卡片上'], ['change', '改時間的說明', '「確認一下預約喔」卡片上'],
+const FIELDS = [['remind', '預約前的提醒', '「還差最後一步喔」卡片上'], ['change', '改時間的說明', '「還差最後一步喔」卡片上'],
  ['notice', '最後一步的注意事項', '「還差最後一步喔」卡片上'], ['wait', '等回覆時的回覆', '客人按「等回覆」之後']];
 const S = {name: '', store: 'minsheng', staff: '', reply: '晚上 9:00', cut: [...STD.cut], perm: [...STD.perm], theme: 'greige', remind: null, change: null, notice: null, wait: null, step: 0};
 const STEPS = ['基本資料', '可約時段', '配色', '自訂文字', '預覽並完成'];
@@ -44,7 +44,7 @@ const screens = [
      const cnt = h('div', {class: 'cnt'}, val.length + ' / 60');
      return [field(l, h('textarea', {id: 'tx' + k, maxlength: 60, oninput: e => { S[k] = e.target.value; cnt.textContent = e.target.value.length + ' / 60'; }}, val), where), cnt]; }).flat(),
    h('button', {class: 'btn', onclick: () => { for (const [k] of FIELDS) S[k] = null; render(); }}, '全部恢復預設'), navBtns()),
- () => card('5 預覽並完成', h('p', {class: 'muted small'}, '這是客人在 LINE 上會看到的樣子：'), preview(['svc', 'time', 'confirm', 'final', 'wait']), h('h3', null, '設定總整理'), h('dl', {class: 'rows'}, ...[['稱呼', S.name || '（未填）'], ['店別', STORES[S.store].name + ' ' + STORES[S.store].phone], ['isoPOS', S.staff || '（未選）'], ['洗剪時段', S.cut.length + ' 個'], ['燙染時段', S.perm.length + ' 個'], ['配色', theme().name], ['自訂文字', FIELDS.filter(([k]) => S[k] != null && S[k].trim() && S[k].trim() !== fill(k)).length + ' 句有修改']].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+ () => card('5 預覽並完成', h('p', {class: 'muted small'}, '這是客人在 LINE 上會看到的樣子：'), preview(['svc', 'time', 'final', 'wait']), h('h3', null, '設定總整理'), h('dl', {class: 'rows'}, ...[['稱呼', S.name || '（未填）'], ['店別', STORES[S.store].name + ' ' + STORES[S.store].phone], ['isoPOS', S.staff || '（未選）'], ['洗剪時段', S.cut.length + ' 個'], ['燙染時段', S.perm.length + ' 個'], ['配色', theme().name], ['自訂文字', FIELDS.filter(([k]) => S[k] != null && S[k].trim() && S[k].trim() !== fill(k)).length + ' 句有修改']].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
    h('button', {class: 'btn primary', onclick: e => { e.target.replaceWith(h('p', {class: 'ok'}, '✓ 設定完成（測試版不會儲存）。正式版：完成後直接開放給客人，不用峻核准；時段和文字之後也可以隨時自己改。')); }}, '完成設定'), navBtns())
 ];
 function preview(parts) {
@@ -55,11 +55,11 @@ function preview(parts) {
  const btn = (v, solid) => h('div', {style: {background: solid ? c.accent : 'transparent', color: solid ? c.surface : c.accent, border: '1px solid ' + c.accent, borderRadius: '10px', padding: '9px', textAlign: 'center', fontWeight: 700, fontSize: '14px'}}, v);
  const time = S.cut[1] || '13:30', out = [];
  if (parts.includes('svc')) out.push(b(h('div', {class: 'h'}, '想做什麼服務？'), ...Object.entries({洗剪: ['單純洗剪', '洗剪＋護髮'], 燙髮: ['燙髮', '燙髮＋護髮'], 染髮: ['染髮', '染髮＋護髮']}).map(([k, it]) => h('div', null, h('div', {style: {color: t.svc[k][2], fontSize: '12px', fontWeight: 700}}, k), h('div', {class: 'cr'}, ...it.map(x => h('span', {class: 'cp', style: {background: t.svc[k][0], color: t.svc[k][1]}}, x)))))));
- if (parts.includes('time')) out.push(h('div', {class: 'me'}, '洗剪＋護髮'), b(h('div', {class: 'h'}, '選時段・洗剪'), ...['12/3（四）', '12/4（五）', '12/5（六）'].map((d, i) => h('div', {class: 'cr', style: {alignItems: 'center'}}, h('b', {style: {fontSize: '13px', width: '76px'}}, d), ...S.cut.slice(i * 3, i * 3 + 3).map(x => h('span', {class: 'cp', style: {background: t.rows[i], color: c.ink}}, x)))), tx('沒看到想要的時間？點「等' + n + '回覆」', c.muted, '12px')));
- if (parts.includes('confirm')) out.push(h('div', {class: 'me'}, '12/3（四）' + time), b(tx('FINUS × ' + n, c.muted, '11px'), h('div', {class: 'h'}, '確認一下預約喔'), kv([['時間', '12/3（四）' + time], ['服務', '洗剪＋護髮']]), tx(line('remind'), c.warn), tx(line('change'), c.muted), btn('確認預約', true), btn('重新選擇')));
- if (parts.includes('final')) out.push(h('div', {class: 'me'}, '確認預約'), b(tx('FINUS × ' + n, c.muted, '11px'), h('div', {class: 'h'}, '還差最後一步喔'), tx('目前還沒完成預約', c.warn), kv([['時間', '12/3（四）' + time], ['服務', '洗剪＋護髮'], ['店家電話', st.phone]]), tx('點下面進去，確認資料後送出就好。老顧客選「已有帳號」，第一次來的話先註冊一下。', c.ink), tx(n + '回覆確認後，才算約好喔。', c.ink),
+ if (parts.includes('time')) out.push(h('div', {class: 'me'}, '洗剪＋護髮'), b(tx('12/10～12/20　更晚的日期', c.muted, '11px'), h('div', {class: 'h'}, '選時段・洗剪'), h('div', {class: 'cr', style: {alignItems: 'center'}}, h('b', {style: {fontSize: '13px', width: '76px'}}, '12/10（四）'), ...S.cut.slice(3, 6).map(x => h('span', {class: 'cp', style: {background: t.rows[1], color: c.ink}}, x)))),
+  b(tx('最近可約・左右滑動，點時間就好', c.accent, '11px'), h('div', {class: 'h'}, '選時段・洗剪'), ...['12/3（四）', '12/4（五）', '12/5（六）'].map((d, i) => h('div', {class: 'cr', style: {alignItems: 'center'}}, h('b', {style: {fontSize: '13px', width: '76px'}}, d), ...S.cut.slice(i * 3, i * 3 + 3).map(x => h('span', {class: 'cp', style: {background: t.rows[i], color: c.ink}}, x)))), tx('沒看到想要的時間？點「等' + n + '回覆」', c.muted, '12px')));
+ if (parts.includes('final')) out.push(h('div', {class: 'me'}, '12/3（四）' + time), b(tx('FINUS × ' + n, c.muted, '11px'), h('div', {class: 'h'}, '還差最後一步喔'), tx('目前還沒完成預約', c.warn), kv([['時間', '12/3（四）' + time], ['服務', '洗剪＋護髮'], ['店家電話', st.phone]]), tx('點下面進去，確認資料後送出就好。老顧客選「已有帳號」，第一次來的話先註冊一下。', c.ink), tx(n + '回覆確認後，才算約好喔。', c.ink), tx(line('remind'), c.warn), tx(line('change'), c.muted),
    h('div', {style: {background: t.rows[0], borderRadius: '10px', padding: '10px', fontSize: '12px'}}, h('div', {style: {color: c.muted}}, '連結有效到'), h('b', null, '今天 22:30'), h('div', {style: {color: c.muted}}, '只限你本人使用，不要轉傳喔')),
-   btn('前往完成預約', true), tx(line('notice'), c.warn), tx('送出失敗的話留言問' + n + '就好，不用重複送。', c.muted, '11px')));
+   btn('前往完成預約', true), btn('重新選擇'), tx(line('notice'), c.warn), tx('送出失敗的話留言問' + n + '就好，不用重複送。', c.muted, '11px')));
  if (parts.includes('wait')) out.push(h('div', {class: 'me'}, '等' + n + '回覆'), b(tx(line('wait'), c.ink, '14px')));
  return h('div', {class: 'chat'}, ...out);
 }
