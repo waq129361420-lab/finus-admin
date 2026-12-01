@@ -11,10 +11,10 @@ const STD = {cut: ['12:30','13:30','14:30','15:30','16:30','17:30','18:00','18:3
 const DEF = {
  remind: '這個時段是特別幫你留的，約好了就盡量不要臨時取消，謝謝你。',
  change: '要改時間的話，提前一天跟{n}說就好。',
- notice: '要改期或取消，提前 24 小時 LINE 跟{n}說，不要自己在系統上操作喔。',
+ notice: '要改期或取消，提前 24 小時 LINE 跟{n}說。',
  wait: '收到～請直接留下你的需求，我忙完會親自回覆你。'};
-const FIELDS = [['remind', '預約前的提醒', '「還差最後一步喔」卡片上'], ['change', '改時間的說明', '「還差最後一步喔」卡片上'],
- ['notice', '最後一步的注意事項', '「還差最後一步喔」卡片上'], ['wait', '等回覆時的回覆', '客人按「等回覆」之後']];
+const FIELDS = [['remind', '約好時的提醒', '「預約成功」通知上（之後加入）'], ['change', '改時間的說明', '「預約成功」通知上（之後加入）'],
+ ['notice', '最後一步的注意事項', '「還差最後一步喔」卡片最下面的紅字'], ['wait', '等回覆時的回覆', '客人按「等回覆」之後']];
 const S = {name: '', store: 'minsheng', staff: '', reply: '晚上 9:00', cut: [...STD.cut], perm: [...STD.perm], theme: 'greige', remind: null, change: null, notice: null, wait: null, step: 0};
 const STEPS = ['基本資料', '可約時段', '配色', '自訂文字', '預覽並完成'];
 const main = document.getElementById('main'), nav = document.getElementById('steps');
@@ -55,11 +55,12 @@ function preview(parts) {
  const btn = (v, solid) => h('div', {style: {background: solid ? c.accent : 'transparent', color: solid ? c.surface : c.accent, border: '1px solid ' + c.accent, borderRadius: '10px', padding: '9px', textAlign: 'center', fontWeight: 700, fontSize: '14px'}}, v);
  const time = S.cut[1] || '13:30', out = [];
  if (parts.includes('svc')) out.push(b(h('div', {class: 'h'}, '想做什麼服務？'), ...Object.entries({洗剪: ['單純洗剪', '洗剪＋護髮'], 燙髮: ['燙髮', '燙髮＋護髮'], 染髮: ['染髮', '染髮＋護髮']}).map(([k, it]) => h('div', null, h('div', {style: {color: t.svc[k][2], fontSize: '12px', fontWeight: 700}}, k), h('div', {class: 'cr'}, ...it.map(x => h('span', {class: 'cp', style: {background: t.svc[k][0], color: t.svc[k][1]}}, x)))))));
- if (parts.includes('time')) out.push(h('div', {class: 'me'}, '洗剪＋護髮'), b(tx('12/10～12/20　更晚的日期', c.muted, '11px'), h('div', {class: 'h'}, '選時段・洗剪'), h('div', {class: 'cr', style: {alignItems: 'center'}}, h('b', {style: {fontSize: '13px', width: '76px'}}, '12/10（四）'), ...S.cut.slice(3, 6).map(x => h('span', {class: 'cp', style: {background: t.rows[1], color: c.ink}}, x)))),
-  b(tx('最近可約・左右滑動，點時間就好', c.accent, '11px'), h('div', {class: 'h'}, '選時段・洗剪'), ...['12/3（四）', '12/4（五）', '12/5（六）'].map((d, i) => h('div', {class: 'cr', style: {alignItems: 'center'}}, h('b', {style: {fontSize: '13px', width: '76px'}}, d), ...S.cut.slice(i * 3, i * 3 + 3).map(x => h('span', {class: 'cp', style: {background: t.rows[i], color: c.ink}}, x)))), tx('沒看到想要的時間？點「等' + n + '回覆」', c.muted, '12px')));
- if (parts.includes('final')) out.push(h('div', {class: 'me'}, '12/3（四）' + time), b(tx('FINUS × ' + n, c.muted, '11px'), h('div', {class: 'h'}, '還差最後一步喔'), tx('目前還沒完成預約', c.warn), kv([['時間', '12/3（四）' + time], ['服務', '洗剪＋護髮'], ['店家電話', st.phone]]), tx('點下面進去，確認資料後送出就好。老顧客選「已有帳號」，第一次來的話先註冊一下。', c.ink), tx(n + '回覆確認後，才算約好喔。', c.ink), tx(line('remind'), c.warn), tx(line('change'), c.muted),
-   h('div', {style: {background: t.rows[0], borderRadius: '10px', padding: '10px', fontSize: '12px'}}, h('div', {style: {color: c.muted}}, '連結有效到'), h('b', null, '今天 22:30'), h('div', {style: {color: c.muted}}, '只限你本人使用，不要轉傳喔')),
-   btn('前往完成預約', true), btn('重新選擇'), tx(line('notice'), c.warn), tx('送出失敗的話留言問' + n + '就好，不用重複送。', c.muted, '11px')));
+ if (parts.includes('time')) out.push(h('div', {class: 'me'}, '洗剪＋護髮'), b(tx('最近可約・左右滑動，點時間就好', c.muted, '11px'), h('div', {class: 'h'}, '選時段・洗剪'), ...['12/3（四）', '12/4（五）', '12/5（六）'].map((d, i) => h('div', {class: 'cr', style: {alignItems: 'center'}}, h('b', {style: {fontSize: '13px', width: '76px'}}, d), ...S.cut.slice(i * 3, i * 3 + 3).map(x => h('span', {class: 'cp', style: {background: t.rows[i], color: c.ink}}, x)))), tx('一排是最近 9 天，往右滑到最後可以看更晚的日期', c.muted, '12px')),
+  b(h('div', {class: 'h'}, '想約更晚？'), tx('點日期範圍看看', c.muted, '12px'), h('div', {class: 'cr'}, ...['12/13～12/22', '12/23～12/31', '1月'].map(x => h('span', {class: 'cp', style: {background: t.rows[1], color: c.ink}}, x)))));
+ if (parts.includes('final')) out.push(h('div', {class: 'me'}, '12/3（四）' + time), b(tx('FINUS × ' + n, c.muted, '11px'), h('div', {class: 'h'}, '還差最後一步喔'), tx('目前還沒完成預約', c.warn),
+   h('div', {style: {background: c.surface, borderRadius: '10px', padding: '10px'}}, h('b', null, '12/3（四）' + time + '・洗剪＋護髮'), h('div', {style: {color: c.muted, fontSize: '12px'}}, n + '・FINUS ' + st.name)),
+   btn('前往完成預約', true), tx('今天 22:30 前有效，只限你本人使用', c.muted, '12px'), btn('重新選擇'),
+   tx('老顧客選「已有帳號」，第一次來先註冊。' + n + '確認後才算約好喔。', c.ink, '12px'), tx(line('notice'), c.warn, '12px')));
  if (parts.includes('wait')) out.push(h('div', {class: 'me'}, '等' + n + '回覆'), b(tx(line('wait'), c.ink, '14px')));
  return h('div', {class: 'chat'}, ...out);
 }
