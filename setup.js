@@ -33,7 +33,7 @@ const screens = [
    field('設計師稱呼', h('input', {type: 'text', id: 'nm', value: S.name, placeholder: '例如 VJ', maxlength: 12, oninput: e => S.name = e.target.value}), '客人在 LINE 看到的名字'),
    field('服務店別', h('select', {id: 'st', onchange: e => { S.store = e.target.value; S.staff = ''; render(); }}, ...Object.entries(STORES).map(([k, v]) => h('option', {value: k, selected: S.store === k}, v.name + '（' + v.phone + '）'))), '卡片上的電話會自動用這家店的'),
    field('在 isoPOS 是哪一位', h('select', {id: 'sf', onchange: e => S.staff = e.target.value}, h('option', {value: ''}, '請選擇'), ...STORES[S.store].staff.map(x => h('option', {value: x, selected: S.staff === x}, x))), '從 isoPOS 自動抓的名單，不用打字'),
-   field('通常幾點回覆客人', h('input', {type: 'text', id: 'rp', value: S.reply, maxlength: 12, oninput: e => S.reply = e.target.value}), '只給客人看的提示'), navBtns()),
+   navBtns()),
  () => card('2 可約時段', h('p', {class: 'muted small'}, '已經先勾好店內標準，只改跟別人不一樣的地方。'), h('h3', null, '洗剪'), grid('cut'), h('h3', null, '燙髮／染髮'), grid('perm'),
    h('button', {class: 'btn', onclick: () => { S.cut = [...STD.cut]; S.perm = [...STD.perm]; render(); }}, '恢復店內標準'), navBtns()),
  () => card('3 配色', h('p', {class: 'muted small'}, '整組選，不能單獨改顏色。'), h('div', {class: 'pal'}, ...THEMES.map(t => h('button', {class: S.theme === t.id ? 'on' : '', onclick: () => { S.theme = t.id; render(); }},
@@ -44,7 +44,7 @@ const screens = [
      const cnt = h('div', {class: 'cnt'}, val.length + ' / 60');
      return [field(l, h('textarea', {id: 'tx' + k, maxlength: 60, oninput: e => { S[k] = e.target.value; cnt.textContent = e.target.value.length + ' / 60'; }}, val), where), cnt]; }).flat(),
    h('button', {class: 'btn', onclick: () => { for (const [k] of FIELDS) S[k] = null; render(); }}, '全部恢復預設'), navBtns()),
- () => card('5 預覽並完成', h('p', {class: 'muted small'}, '這是客人在 LINE 上會看到的樣子：'), preview(['svc', 'time', 'confirm', 'final', 'wait']), h('h3', null, '設定總整理'), h('dl', {class: 'rows'}, ...[['稱呼', S.name || '（未填）'], ['店別', STORES[S.store].name + ' ' + STORES[S.store].phone], ['isoPOS', S.staff || '（未選）'], ['回覆時間', S.reply], ['洗剪時段', S.cut.length + ' 個'], ['燙染時段', S.perm.length + ' 個'], ['配色', theme().name], ['自訂文字', FIELDS.filter(([k]) => S[k] != null && S[k].trim() && S[k].trim() !== fill(k)).length + ' 句有修改']].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+ () => card('5 預覽並完成', h('p', {class: 'muted small'}, '這是客人在 LINE 上會看到的樣子：'), preview(['svc', 'time', 'confirm', 'final', 'wait']), h('h3', null, '設定總整理'), h('dl', {class: 'rows'}, ...[['稱呼', S.name || '（未填）'], ['店別', STORES[S.store].name + ' ' + STORES[S.store].phone], ['isoPOS', S.staff || '（未選）'], ['洗剪時段', S.cut.length + ' 個'], ['燙染時段', S.perm.length + ' 個'], ['配色', theme().name], ['自訂文字', FIELDS.filter(([k]) => S[k] != null && S[k].trim() && S[k].trim() !== fill(k)).length + ' 句有修改']].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
    h('button', {class: 'btn primary', onclick: e => { e.target.replaceWith(h('p', {class: 'ok'}, '✓ 設定完成（測試版不會儲存）。正式版：完成後直接開放給客人，不用峻核准；時段和文字之後也可以隨時自己改。')); }}, '完成設定'), navBtns())
 ];
 function preview(parts) {
@@ -60,7 +60,7 @@ function preview(parts) {
  if (parts.includes('final')) out.push(h('div', {class: 'me'}, '確認預約'), b(tx('FINUS × ' + n, c.muted, '11px'), h('div', {class: 'h'}, '還差最後一步喔'), tx('目前還沒完成預約', c.warn), kv([['時間', '12/3（四）' + time], ['服務', '洗剪＋護髮'], ['店家電話', st.phone]]), tx('點下面進去，確認資料後送出就好。老顧客選「已有帳號」，第一次來的話先註冊一下。', c.ink), tx(n + '回覆確認後，才算約好喔。', c.ink),
    h('div', {style: {background: t.rows[0], borderRadius: '10px', padding: '10px', fontSize: '12px'}}, h('div', {style: {color: c.muted}}, '連結有效到'), h('b', null, '今天 22:30'), h('div', {style: {color: c.muted}}, '只限你本人使用，不要轉傳喔')),
    btn('前往完成預約', true), tx(line('notice'), c.warn), tx('送出失敗的話留言問' + n + '就好，不用重複送。', c.muted, '11px')));
- if (parts.includes('wait')) out.push(h('div', {class: 'me'}, '等' + n + '回覆'), b(tx(line('wait'), c.ink, '14px'), tx('通常 ' + S.reply + ' 前回覆', c.muted, '12px')));
+ if (parts.includes('wait')) out.push(h('div', {class: 'me'}, '等' + n + '回覆'), b(tx(line('wait'), c.ink, '14px')));
  return h('div', {class: 'chat'}, ...out);
 }
 function render() {
