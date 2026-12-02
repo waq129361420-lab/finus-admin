@@ -135,7 +135,18 @@ function onboardingCard(o) {
       ['invited', 'setup'].includes(o.status) ? h('button', {class: 'btn', onclick: async e => { e.target.disabled = true;
         try { const r = await api('/designers/reinvite', {method: 'POST', body: JSON.stringify({designer: o.designer})}); showInvite(o.name, r.inviteUrl); } catch (err) { fail(err); } }}, '重新產生邀請') : null,
       ['invited', 'setup', 'pending'].includes(o.status) ? act('void', '作廢') : null,
-      ['active', 'paused'].includes(o.status) ? act('disable', '停用（離職）') : null));
+      ['active', 'paused'].includes(o.status) ? act('disable', '停用（離職）') : null),
+    // V146 店長代管: open their setup page directly, without their login.
+    h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: e => actAs(o, e.target)}, '進入他的後台（代管）')));
+}
+async function actAs(o, btn) {
+  if (DEMO) { main.prepend(h('div', {class: 'demo'}, `示範模式：正式版會直接打開 ${o.name} 的設定頁。`)); return; }
+  btn.disabled = true;
+  try {
+    const r = await api('/designers/act-as', {method: 'POST', body: JSON.stringify({designer: o.designer})});
+    try { sessionStorage.setItem('finus_designer_token', r.token); sessionStorage.setItem('finus_designer_owner', '1'); } catch {}
+    location.href = 'designer.html';
+  } catch (err) { btn.disabled = false; fail(err); }
 }
 function inviteCard() {
   const name = h('input', {type: 'text', maxlength: 12, placeholder: '例如：VJ'}), email = h('input', {type: 'text', inputmode: 'email', placeholder: '設計師的 Gmail'});

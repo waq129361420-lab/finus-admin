@@ -13,10 +13,13 @@ const REASON = {employee_taken: '這個 isoPOS 名字已經有人用了', unknow
   not_editable: '已核准開放，要修改請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
   token_rejected: 'LINE 不接受這組 access token，請重新發行後再貼', line_unreachable: '暫時連不到 LINE，稍後再試', bot_in_use: '這個 LINE 官方帳號已經綁在別人身上',
   checklist_incomplete: '還有項目沒完成', not_invited: '這個 Gmail 沒有被邀請，請找峻確認', invite_expired: '邀請已過期，請峻重新寄一次', disabled: '這個帳號已停用'};
+// V146 店長代管: the owner opened this page from the owner backend (no designer login). Short session (1 hour).
+const ownerMode = () => { try { return sessionStorage.getItem('finus_designer_owner') === '1'; } catch { return false; } };
+function backToOwner() { store.set(null); try { sessionStorage.removeItem('finus_designer_owner'); } catch {} location.href = 'index.html#designers'; throw {code: 401}; }
 async function api(path, init = {}) {
   const t = store.get();
   const r = await fetch(CFG.API_BASE + path, {...init, headers: {'content-type': 'application/json', ...(t ? {authorization: 'Bearer ' + t} : {}), ...(init.headers || {})}});
-  if (r.status === 401) { store.set(null); login(); throw {code: 401}; }
+  if (r.status === 401) { store.set(null); if (ownerMode()) return backToOwner(); login(); throw {code: 401}; }
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw {code: r.status, reason: body.reason || body.error};
   return body;
@@ -52,7 +55,10 @@ async function render() {
   steps.push(card('目前進度', h('p', null, '狀態：', h('strong', null, st)),
     h('ul', {class: 'muted small'}, ...[['基本資料與 isoPOS', me.profile], ['綁定 LINE 官方帳號', me.line_bound], ['LINE Webhook 驗證', me.webhook], ['本人配對', me.tester], ['小幫手已回覆你', me.test_reply], ['班表已從 isoPOS 載入', me.schedule]]
       .map(([t, ok]) => h('li', null, mark(ok), ' ', t)))));
-  const editable = ['setup', 'pending'].includes(me.status);
+  const acting = data.actingAsOwner === true;
+  if (acting) steps.unshift(h('div', {class: 'demo'}, `店長代管中：你正在直接修改 ${me.name} 的設定（不用他登入）。進入紀錄會留在系統裡，1 小時後自動結束。`,
+    ' ', h('button', {class: 'btn', onclick: () => { try { backToOwner(); } catch {} }}, '結束代管，回店長後台')));
+  const editable = ['setup', 'pending'].includes(me.status) || (acting && ['active', 'paused'].includes(me.status));
   // 1. 基本資料 + 時段
   const msg1 = h('p', {class: 'warn'});
   const nameI = h('input', {type: 'text', value: me.name || '', maxlength: 12});
@@ -104,4 +110,4 @@ async function render() {
   main.replaceChildren(...steps);
   if (me.status !== 'active') poll = setTimeout(() => { if (!document.activeElement || !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) render(); else poll = setTimeout(render, 8000); }, 8000);
 }
-store.get() ? render() : login();
+store.get() ? render() : ownerMode() ? (() => { try { backToOwner(); } catch {} })() : login();
