@@ -40,6 +40,8 @@ function login(message) {
   };
   if (window.google?.accounts?.id) ready(); else window.addEventListener('load', () => window.google?.accounts?.id ? ready() : login('Google 登入載入失敗，請重新整理'), {once: true});
 }
+const DEV_URL = 'https://developers.line.biz/console/', OA_URL = 'https://manager.line.biz/';
+const link = u => h('a', {href: u, target: '_blank', rel: 'noopener', style: {wordBreak: 'break-all'}}, u);
 const mark = ok => h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○');
 function grid(name, chosen, onlyHours) {
   return h('div', {class: 'grid3'}, ...HOURS.filter(t => !onlyHours || t.endsWith(':00')).map(t => h('label', {class: 'slot'}, h('input', {type: 'checkbox', name, value: t, checked: chosen.includes(t)}), t)));
@@ -96,11 +98,12 @@ async function render() {
   steps.push(card('2 綁定你的 LINE 官方帳號',
     me.line_bound ? h('p', null, '已綁定：', h('strong', null, me.line_name || ''), ' ', me.line_id || '') : null,
     h('ol', {class: 'small'},
-      h('li', null, '打開 LINE Developers → 你的官方帳號 → Messaging API'),
-      h('li', null, 'Webhook URL 貼上：', h('code', {style: {wordBreak: 'break-all'}}, data.webhookUrl), ' ', h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText(data.webhookUrl); e.target.textContent = '已複製'; }}, '複製')),
-      h('li', null, '把 Channel secret（Basic settings）和 Channel access token（Messaging API，按 Issue）貼到下面'),
-      h('li', null, '按「檢查並綁定」後，回到 LINE Developers 按 Verify、打開 Use webhook'),
-      h('li', null, 'LINE 官方帳號後台 → 回應設定：關閉「自動回應訊息」')),
+      h('li', null, '用 Safari / Chrome 打開 ', link(DEV_URL), '，用管理你官方帳號的 LINE 登入 → Providers → 你的官方帳號 → Messaging API 類型的 channel'),
+      h('li', null, '「Basic settings」分頁複製 Channel secret；「Messaging API」分頁最下面複製 Channel access token，貼到下面按「檢查並綁定」。',
+        h('strong', null, '已經有 token 就直接複製，不要按 Reissue'), '（會讓舊的連線馬上失效）'),
+      h('li', null, 'Webhook URL 貼上：', h('code', {style: {wordBreak: 'break-all'}}, data.webhookUrl), ' ', h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText(data.webhookUrl); e.target.textContent = '已複製'; }}, '複製'),
+        '，按 Verify、打開 Use webhook。', h('strong', null, '官方帳號已經有客人在用的話，這一步等峻說可以再換'), '：換了之後客人的訊息就改由小幫手處理'),
+      h('li', null, '打開 ', link(OA_URL), ' → 你的官方帳號 → 設定 → 回應設定：關閉「自動回應訊息」')),
     h('label', {class: 'f'}, 'Channel secret', sec), h('label', {class: 'f'}, 'Channel access token', tok), msg2,
     h('button', {class: 'btn primary', onclick: async e => {
       e.target.disabled = true; msg2.textContent = '';
