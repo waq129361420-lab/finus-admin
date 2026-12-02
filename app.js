@@ -119,7 +119,7 @@ async function designers() {
     }),
     // V145 一條龍: everyone being onboarded, with the checklist the designer sees.
     ...others.map(o => onboardingCard(o)),
-    onb ? inviteCard() : card('新增設計師', h('p', {class: 'muted small'}, '新增設計師功能還沒上線。'))
+    onb ? inviteCard(onb.stores) : card('新增設計師', h('p', {class: 'muted small'}, '新增設計師功能還沒上線。'))
   );
 }
 function onboardingCard(o) {
@@ -148,9 +148,11 @@ async function actAs(o, btn) {
     location.href = 'designer.html';
   } catch (err) { btn.disabled = false; fail(err); }
 }
-function inviteCard() {
+function inviteCard(stores) {
   const name = h('input', {type: 'text', maxlength: 12, placeholder: '例如：VJ'}), email = h('input', {type: 'text', inputmode: 'email', placeholder: '設計師的 Gmail'});
-  const storeSel = h('select', null, h('option', {value: 'finus-1'}, '民生店'));
+  // V149: 民生店 (isoPOS 1店) and 安東店 (2店) from the database.
+  const list = Array.isArray(stores) && stores.length ? stores : [{id: 'finus-1', label: '民生店', branchId: 1}];
+  const storeSel = h('select', null, ...list.map(x => h('option', {value: x.id}, `${x.label}（isoPOS ${x.branchId}店）`)));
   const msg = h('p', {class: 'muted small'});
   return card('新增設計師',
     h('p', {class: 'muted small'}, '填好後按「產生邀請」，把連結用 LINE 傳給設計師。只有這個 Gmail 能用連結登入，24 小時內有效。'),
@@ -455,7 +457,7 @@ function demo(path, init) {
   jun.offpeak ||= {season: false, mon_thu: false, all_days: false, days_before: 2};
   if (path.startsWith('/appearance')) { if (init?.method === 'POST') { jun.look = JSON.parse(init.body); return Promise.resolve({ok: true}); } return Promise.resolve(jun.look || {theme: 'greige', texts: {}, name: '峻'}); }
   if (path === '/offpeak') { const b = JSON.parse(init.body); jun.offpeak[b.switch] = b.on; return Promise.resolve({ok: true}); }
-  if (path === '/onboarding') return Promise.resolve({designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook: true, tester: true, test_reply: true, schedule: true}])});
+  if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook: true, tester: true, test_reply: true, schedule: true}])});
   if (path === '/designers/invite' || path === '/designers/reinvite') return Promise.resolve({ok: true, inviteUrl: location.origin + '/finus-admin/designer.html?invite=demo'});
   if (path === '/designers/decide') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); if (o) o.status = {approve: 'active', send_back: 'setup', void: 'left', disable: 'left'}[b.action]; window.demoOnb = window.demoOnb.filter(x => x.status !== 'left'); return Promise.resolve({ok: true}); }
   if (path === '/confirm-notify') { jun.confirm_notify = JSON.parse(init.body).on; return Promise.resolve({ok: true}); }
