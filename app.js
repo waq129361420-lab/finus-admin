@@ -321,11 +321,39 @@ function confirmNotify(d, on) {
   document.body.append(box);
 }
 
+// V147 淡季加開整點洗剪: owner switch per designer.
+function offpeakCard(d) {
+  const on = d.whole_hour_cut === true, days = d.whole_hour_days || 2;
+  return card(`${d.name} 的淡季加開整點洗剪`,
+    h('div', {class: 'item'}, h('div', null, h('strong', null, '整點沒人約燙染，就開放洗剪'),
+        h('div', {class: 'muted small'}, `前 ${days} 天 00:00 開放`)),
+      h('div', {class: 'row'}, h('span', {class: 'tag' + (on ? '' : ' warn')}, on ? '已打開' : '已關閉'),
+        h('button', {class: 'btn', onclick: () => confirmOffpeak(d, !on)}, on ? '關閉' : '打開'))),
+    h('ul', {class: 'muted small'},
+      h('li', null, `打開：燙染的整點（例如 13:00、14:00）如果還沒有人約燙染，預約日前 ${days} 天起，客人也可以約洗剪。`),
+      h('li', null, '同一個整點，洗剪和燙染都可以被約（你說忙得過來）。已經有人約燙染的整點，不會開給洗剪。'),
+      h('li', null, '關閉：整點馬上回到只給燙染。已經約好的不受影響。'),
+      h('li', null, '淡季打開、忙的時候關掉就好。')));
+}
+function confirmOffpeak(d, on) {
+  const close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(on ? '打開淡季加開整點洗剪？' : '關閉淡季加開整點洗剪？',
+      h('p', null, on ? `之後預約日前 ${d.whole_hour_days || 2} 天起，沒人約燙染的整點也會開放洗剪。` : '整點會馬上回到只給燙染，已經約好的不受影響。'),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => {
+          e.target.disabled = true;
+          try { await api('/offpeak', {method: 'POST', body: JSON.stringify({designer: d.id, on})}); close(); delete cache.overview; go('settings'); }
+          catch (err) { close(); fail(err); }
+        }}, on ? '打開' : '關閉'))));
+  document.body.append(box);
+}
+
 async function settings() {
   // /months arrives with backend V131; until then the settings page still works without the card.
   const [{designers: list}, monthsRes] = await Promise.all([cache.overview || api('/overview'), api('/months').catch(err => { if (err?.code === 401) throw err; return null; })]);
   // confirm_notify arrives with backend V142; before that the card is not shown.
-  show(...(monthsRes ? [monthsCard(monthsRes.months)] : []), ...(list || []).filter(d => typeof d.confirm_notify === 'boolean').map(notifyCard), ...(list || []).map(d => {
+  show(...(monthsRes ? [monthsCard(monthsRes.months)] : []), ...(list || []).filter(d => typeof d.confirm_notify === 'boolean').map(notifyCard), ...(list || []).filter(d => typeof d.whole_hour_cut === 'boolean').map(offpeakCard), ...(list || []).map(d => {
     const st = d.settings, v = st?.template_values || {}, w = st?.personal_rules?.weekendEarlyCut;
     if (!st) return card(d.name, h('p', {class: 'muted'}, '還沒有設定。'));
     return card(`${d.name} 的預約規則`, rows([
@@ -400,6 +428,8 @@ function demo(path, init) {
       permColorSlots: ['12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], sameDayCutoffMinutes: 30}, personal_rules: {weekendEarlyCut: {starts: ['12:30', '13:30', '14:30', '15:30'], releaseWeekday: 3}}}};
   if (path === '/designer-status') { jun.status = JSON.parse(init.body).status; return Promise.resolve({ok: true}); }
   if (jun.confirm_notify === undefined) { jun.confirm_notify = false; jun.notify_month = {sent: 0, skipped: 0}; }
+  if (jun.whole_hour_cut === undefined) { jun.whole_hour_cut = false; jun.whole_hour_days = 2; }
+  if (path === '/offpeak') { jun.whole_hour_cut = JSON.parse(init.body).on; return Promise.resolve({ok: true}); }
   if (path === '/onboarding') return Promise.resolve({designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook: true, tester: true, test_reply: true, schedule: true}])});
   if (path === '/designers/invite' || path === '/designers/reinvite') return Promise.resolve({ok: true, inviteUrl: location.origin + '/finus-admin/designer.html?invite=demo'});
   if (path === '/designers/decide') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); if (o) o.status = {approve: 'active', send_back: 'setup', void: 'left', disable: 'left'}[b.action]; window.demoOnb = window.demoOnb.filter(x => x.status !== 'left'); return Promise.resolve({ok: true}); }
