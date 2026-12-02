@@ -14,7 +14,7 @@ const HOURS = []; for (let m = 12 * 60; m <= 20 * 60 + 30; m += 30) HOURS.push(S
 const REASON = {employee_taken: '這個 isoPOS 名字已經有人用了', unknown_employee: '請從清單選 isoPOS 名字', invalid_slots: '時段格式不對（燙染只能整點）', invalid_name: '稱呼請填 1～12 個字',
   not_editable: '已核准開放，要修改請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
   token_rejected: 'LINE 不接受這組 access token，請重新發行後再貼', line_unreachable: '暫時連不到 LINE，稍後再試', bot_in_use: '這個 LINE 官方帳號已經綁在別人身上',
-  checklist_incomplete: '還有項目沒完成', invalid_minutes: '服務時間請選 30～300 分鐘', not_invited: '這個 Gmail 沒有被邀請，請找峻確認', invite_expired: '邀請已過期，請峻重新寄一次', disabled: '這個帳號已停用'};
+  checklist_incomplete: '還有項目沒完成', invalid_minutes: '服務時間請選 30～300 分鐘', not_allowed: '峻還沒允許你自己開關，需要時請找峻', not_invited: '這個 Gmail 沒有被邀請，請找峻確認', invite_expired: '邀請已過期，請峻重新寄一次', disabled: '這個帳號已停用'};
 // V146 店長代管: the owner opened this page from the owner backend (no designer login). Short session (1 hour).
 const ownerMode = () => { try { return sessionStorage.getItem('finus_designer_owner') === '1'; } catch { return false; } };
 function backToOwner() { store.set(null); try { sessionStorage.removeItem('finus_designer_owner'); } catch {} location.href = 'index.html#designers'; throw {code: 401}; }
@@ -95,7 +95,7 @@ async function render() {
     window.FinusAppearance.editor({name: me.name, value: {theme: me.theme, texts: me.texts}, onSave: v => api('/me/appearance', {method: 'POST', body: JSON.stringify(v)})})));
   // V156 預約完成通知: the designer decides (it uses her paid LINE quota). Off by default.
   const msgN = h('p', {class: 'warn'});
-  const notifyOn = me.notify?.on === true;
+  const notifyOn = me.notify?.on === true, mayToggle = me.notify?.canToggle === true;
   const setNotify = async (on, btn) => {
     if (on && !confirm('打開後，客人預約成功時會用你的 LINE 推播額度送出「預約完成」通知。確定要打開嗎？')) return;
     btn.disabled = true; msgN.className = 'warn'; msgN.textContent = '';
@@ -107,7 +107,8 @@ async function render() {
     h('p', null, '目前：', h('strong', null, notifyOn ? '已打開' : '已關閉'),
       me.notify ? `（本月已送出 ${me.notify.sentThisMonth} 則）` : ''),
     msgN,
-    h('button', {class: 'btn primary', onclick: e => setNotify(!notifyOn, e.target)}, notifyOn ? '關閉通知' : '打開通知')));
+    mayToggle ? null : h('p', {class: 'muted small'}, '峻還沒允許你自己開關，需要時請找峻。'),
+    h('button', {class: 'btn primary', disabled: !mayToggle, onclick: e => setNotify(!notifyOn, e.target)}, notifyOn ? '關閉通知' : '打開通知')));
   // 2. 綁定 LINE
   const msg2 = h('p', {class: 'warn'});
   const sec = h('input', {type: 'password', autocomplete: 'off', placeholder: 'Channel secret'}), tok = h('input', {type: 'password', autocomplete: 'off', placeholder: 'Channel access token'});

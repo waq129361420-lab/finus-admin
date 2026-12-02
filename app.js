@@ -300,13 +300,23 @@ const NOTIFY_HELP = [
   '則數快用完時，系統會自動停發、改回手動回覆，不會多收費。同一筆預約只會通知一次。',
   '打開後，只有之後才確認的預約會收到通知，以前的不會補發。'];
 function notifyCard(d) {
-  const on = d.confirm_notify === true, m = d.notify_month || {};
+  const on = d.confirm_notify === true, m = d.notify_month || {}, may = d.designer_can_toggle === true;
   return card(`${d.name} 的預約完成通知`,
     h('div', {class: 'item'}, h('div', null, h('strong', null, '預約成功自動通知客人'),
         h('div', {class: 'muted small'}, `這個月已通知 ${m.sent ?? 0} 則` + ((m.skipped ?? 0) ? `，${m.skipped} 則沒發出（請手動回覆）` : ''))),
       h('div', {class: 'row'}, h('span', {class: 'tag' + (on ? '' : ' warn')}, on ? '已打開' : '已關閉'),
         h('button', {class: 'btn', onclick: () => confirmNotify(d, !on)}, on ? '關閉' : '打開'))),
+    // V156: the owner keeps control. Only when allowed can the designer switch it herself.
+    h('div', {class: 'item'}, h('div', null, h('strong', null, `允許 ${d.name} 自己開關`),
+        h('div', {class: 'muted small'}, may ? '已允許：她可以在設定頁自己打開或關閉。' : '未允許：她不能自己改，只有你能在這裡改。')),
+      h('div', {class: 'row'}, h('span', {class: 'tag' + (may ? '' : ' warn')}, may ? '已允許' : '未允許'),
+        h('button', {class: 'btn', onclick: () => setCanToggle(d, !may)}, may ? '收回' : '允許'))),
     h('ul', {class: 'muted small'}, ...NOTIFY_HELP.map(t => h('li', null, t))));
+}
+function setCanToggle(d, allowed) {
+  const msg = allowed ? `允許 ${d.name} 自己打開或關閉預約完成通知？` : `收回後她就不能自己改，而且會一起把通知關掉。收回 ${d.name} 的權限？`;
+  if (!confirm(msg)) return;
+  api('/designers/can-toggle', {method: 'POST', body: JSON.stringify({designer: d.id, allowed})}).then(() => { delete cache.overview; go('settings'); }).catch(fail);
 }
 function confirmNotify(d, on) {
   const close = () => box.remove();
