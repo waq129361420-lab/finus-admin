@@ -356,11 +356,28 @@ function confirmOffpeak(d, key, on) {
   document.body.append(box);
 }
 
+// V148 我的設定: the same palette + text editor designers get (JUN: 「給我的模板是之後你會給設計師看到那些設定方式」).
+function appearanceCard(look) {
+  const A = window.FinusAppearance;
+  if (!A || !look) return null;
+  const name = (A.THEMES.find(t => t.id === look.theme) || A.THEMES[0]).name;
+  const own = Object.keys(look.texts || {}).length;
+  const body = h('div');
+  const open = h('button', {class: 'btn primary', onclick: () => {
+    open.remove();
+    body.replaceChildren(A.editor({name: '峻', value: look, onSave: async v => { await api('/appearance', {method: 'POST', body: JSON.stringify({designer: 'jun', ...v})}); }}));
+  }}, '修改配色與文字');
+  return card('我的設定：配色與文字',
+    h('p', {class: 'small'}, h('strong', null, `目前：${name}・文字${own ? `改了 ${own} 句` : '用預設'}`)),
+    h('p', {class: 'muted small'}, '這一頁就是之後設計師會看到的設定方式。存好後，下一則訊息起客人就會看到。'), open, body);
+}
+
 async function settings() {
   // /months arrives with backend V131; until then the settings page still works without the card.
-  const [{designers: list}, monthsRes] = await Promise.all([cache.overview || api('/overview'), api('/months').catch(err => { if (err?.code === 401) throw err; return null; })]);
+  const [{designers: list}, monthsRes, look] = await Promise.all([cache.overview || api('/overview'), api('/months').catch(err => { if (err?.code === 401) throw err; return null; }),
+    api('/appearance?designer=jun').catch(err => { if (err?.code === 401) throw err; return null; })]);
   // confirm_notify arrives with backend V142; before that the card is not shown.
-  show(...(monthsRes ? [monthsCard(monthsRes.months)] : []), ...(list || []).filter(d => typeof d.confirm_notify === 'boolean').map(notifyCard), ...(list || []).filter(d => d.id === 'jun' && d.offpeak).map(offpeakCard), ...(list || []).map(d => {
+  show(...(look && look.theme ? [appearanceCard(look)] : []), ...(monthsRes ? [monthsCard(monthsRes.months)] : []), ...(list || []).filter(d => typeof d.confirm_notify === 'boolean').map(notifyCard), ...(list || []).filter(d => d.id === 'jun' && d.offpeak).map(offpeakCard), ...(list || []).map(d => {
     const st = d.settings, v = st?.template_values || {}, w = st?.personal_rules?.weekendEarlyCut;
     if (!st) return card(d.name, h('p', {class: 'muted'}, '還沒有設定。'));
     return card(`${d.name} 的預約規則`, rows([
@@ -436,6 +453,7 @@ function demo(path, init) {
   if (path === '/designer-status') { jun.status = JSON.parse(init.body).status; return Promise.resolve({ok: true}); }
   if (jun.confirm_notify === undefined) { jun.confirm_notify = false; jun.notify_month = {sent: 0, skipped: 0}; }
   jun.offpeak ||= {season: false, mon_thu: false, all_days: false, days_before: 2};
+  if (path.startsWith('/appearance')) { if (init?.method === 'POST') { jun.look = JSON.parse(init.body); return Promise.resolve({ok: true}); } return Promise.resolve(jun.look || {theme: 'greige', texts: {}, name: '峻'}); }
   if (path === '/offpeak') { const b = JSON.parse(init.body); jun.offpeak[b.switch] = b.on; return Promise.resolve({ok: true}); }
   if (path === '/onboarding') return Promise.resolve({designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook: true, tester: true, test_reply: true, schedule: true}])});
   if (path === '/designers/invite' || path === '/designers/reinvite') return Promise.resolve({ok: true, inviteUrl: location.origin + '/finus-admin/designer.html?invite=demo'});

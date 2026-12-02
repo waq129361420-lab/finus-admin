@@ -75,6 +75,9 @@ async function render() {
       try { await api('/me/profile', {method: 'POST', body: JSON.stringify({displayName: nameI.value, employee: Number(sel.value) || null, cut: pick('cut'), perm: pick('perm')})}); render(); }
       catch (err) { msg1.textContent = REASON[err.reason] || '儲存失敗'; e.target.disabled = false; }
     }}, '儲存') : h('p', {class: 'muted small'}, '已開放；要修改請找峻。')));
+  // V148: 配色與文字 (any time, also after approval; takes effect on the next message).
+  if (window.FinusAppearance) steps.push(card('配色與文字', h('p', {class: 'muted small'}, '隨時可以改，存好後下一則訊息起客人就會看到。'),
+    window.FinusAppearance.editor({name: me.name, value: {theme: me.theme, texts: me.texts}, onSave: v => api('/me/appearance', {method: 'POST', body: JSON.stringify(v)})})));
   // 2. 綁定 LINE
   const msg2 = h('p', {class: 'warn'});
   const sec = h('input', {type: 'password', autocomplete: 'off', placeholder: 'Channel secret'}), tok = h('input', {type: 'password', autocomplete: 'off', placeholder: 'Channel access token'});
@@ -108,6 +111,9 @@ async function render() {
       try { await api('/me/submit', {method: 'POST', body: '{}'}); render(); } catch (err) { msg4.textContent = REASON[err.reason] || '送出失敗'; e.target.disabled = false; } }}, ready ? '送出給峻核准' : '完成上面所有項目後才能送出')
       : h('p', null, me.status === 'pending' ? '已送出，等峻核准。核准後客人就能在你的官方帳號預約。' : '已開放！'), msg4));
   main.replaceChildren(...steps);
-  if (me.status !== 'active') poll = setTimeout(() => { if (!document.activeElement || !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) render(); else poll = setTimeout(render, 8000); }, 8000);
+  // Refresh the checklist every 8 s, but never while someone is typing or has unsaved 配色與文字 changes.
+  const busy = () => (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) || !!document.querySelector('.appearance[data-dirty]');
+  const tick = () => { poll = busy() ? setTimeout(tick, 8000) : (render(), null); };
+  if (me.status !== 'active') poll = setTimeout(tick, 8000);
 }
 store.get() ? render() : ownerMode() ? (() => { try { backToOwner(); } catch {} })() : login();
