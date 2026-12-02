@@ -8,7 +8,7 @@ const h = (tag, attrs, ...kids) => { const e = document.createElement(tag); for 
   for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; };
 const card = (title, ...kids) => h('section', {class: 'card'}, h('h2', null, title), ...kids);
 const store = {get: () => { try { return sessionStorage.getItem('finus_designer_token'); } catch { return null; } }, set: v => { try { v ? sessionStorage.setItem('finus_designer_token', v) : sessionStorage.removeItem('finus_designer_token'); } catch {} }};
-// 上班時間 12:00～20:30 (JUN 2026-12-02). 13:30 洗剪 and 13:00 燙染 are always open for every designer.
+// 上班時間 12:00～20:30 (JUN 2026-12-02).
 const HOURS = []; for (let m = 12 * 60; m <= 20 * 60 + 30; m += 30) HOURS.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + (m % 60 ? '30' : '00'));
 const REASON = {employee_taken: '這個 isoPOS 名字已經有人用了', unknown_employee: '請從清單選 isoPOS 名字', invalid_slots: '時段格式不對（燙染只能整點）', invalid_name: '稱呼請填 1～12 個字',
   not_editable: '已核准開放，要修改請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
@@ -43,10 +43,8 @@ function login(message) {
   if (window.google?.accounts?.id) ready(); else window.addEventListener('load', () => window.google?.accounts?.id ? ready() : login('Google 登入載入失敗，請重新整理'), {once: true});
 }
 const mark = ok => h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○');
-const REQUIRED = {cut: '13:30', perm: '13:00'};
 function grid(name, chosen, onlyHours) {
-  return h('div', {class: 'grid3'}, ...HOURS.filter(t => !onlyHours || t.endsWith(':00')).map(t => { const must = REQUIRED[name] === t;
-    return h('label', {class: 'slot', title: must ? '一定要開' : null}, h('input', {type: 'checkbox', name, value: t, checked: must || chosen.includes(t), disabled: must}), t); }));
+  return h('div', {class: 'grid3'}, ...HOURS.filter(t => !onlyHours || t.endsWith(':00')).map(t => h('label', {class: 'slot'}, h('input', {type: 'checkbox', name, value: t, checked: chosen.includes(t)}), t)));
 }
 let poll = null;
 async function render() {
@@ -71,11 +69,11 @@ async function render() {
   steps.push(card('1 基本資料與時段',
     h('label', {class: 'f'}, '稱呼（客人看到的名字）', nameI),
     h('label', {class: 'f'}, '你在 isoPOS 的名字', sel, h('span', {class: 'hint'}, '名單每小時從 isoPOS 更新；找不到自己請找峻。')),
-    h('p', {class: 'muted small'}, '上班時間 12:00～20:30。洗剪 13:30、燙染 13:00 固定開放。'),
+    h('p', {class: 'muted small'}, '上班時間 12:00～20:30。'),
     h('div', {class: 'f'}, '洗剪可約時段', grid('cut', cut)), h('div', {class: 'f'}, '燙染可約時段（整點）', grid('perm', perm, true)),
     msg1, editable ? h('button', {class: 'btn primary', onclick: async e => {
       e.target.disabled = true; msg1.textContent = '';
-      const pick = n => [...new Set([REQUIRED[n], ...[...document.querySelectorAll(`input[name=${n}]:checked`)].map(x => x.value)])];
+      const pick = n => [...document.querySelectorAll(`input[name=${n}]:checked`)].map(x => x.value);
       try { await api('/me/profile', {method: 'POST', body: JSON.stringify({displayName: nameI.value, employee: Number(sel.value) || null, cut: pick('cut'), perm: pick('perm')})}); render(); }
       catch (err) { msg1.textContent = REASON[err.reason] || '儲存失敗'; e.target.disabled = false; }
     }}, '儲存') : h('p', {class: 'muted small'}, '已開放；要修改請找峻。')));
