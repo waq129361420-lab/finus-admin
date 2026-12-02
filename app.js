@@ -12,6 +12,17 @@ const JOB = {succeeded: '正常', failed: '失敗', running: '執行中'};
 const STATUS = {active: '使用中', paused: '已暫停', left: '已停用', draft: '設定中'};
 const LINK = {active: '連結有效', expired: '連結過期', issuing: '連結產生中', none: '還沒發連結'};
 let token = null, current = 'overview', cache = {};
+// V144: holds and waiting can be viewed per designer; tabs show when more than one designer is active or paused.
+let viewDesigner = 'jun';
+const dq = () => viewDesigner === 'jun' ? '' : '?designer=' + encodeURIComponent(viewDesigner);
+async function designerTabs(screen) {
+  const {designers: list} = cache.overview ||= await api('/overview');
+  const shown = (list || []).filter(d => ['active', 'paused'].includes(d.status));
+  if (shown.length < 2) return null;
+  return h('div', {class: 'row', style: {gap: '6px', marginBottom: '8px'}}, ...shown.map(d => h('button', {class: 'btn' + (d.id === viewDesigner ? ' primary' : ''),
+    onclick: () => { viewDesigner = d.id; go(screen); }}, d.id === 'jun' ? '峻' : d.name)));
+}
+const whoName = () => viewDesigner === 'jun' ? '峻' : ((cache.overview?.designers || []).find(d => d.id === viewDesigner)?.name || viewDesigner);
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -125,11 +136,12 @@ function confirmSwitch(d, status) {
 }
 
 async function holds() {
-  const {holds: list} = await api('/holds');
-  if (!list?.length) return show(card('未確認保留', h('p', {class: 'muted'}, '目前沒有。')));
+  const tabs = await designerTabs('holds');
+  const {holds: list} = await api('/holds' + dq());
+  if (!list?.length) return show(...(tabs ? [tabs] : []), card('未確認保留', h('p', {class: 'muted'}, '目前沒有。')));
   const byDay = {};
   for (const x of list) (byDay[x.day] ||= []).push(x);
-  show(card(`未確認保留 ${list.length} 筆`, h('p', {class: 'muted small'}, '客人在 LINE 選了時段、你還沒在 isoPOS 確認。這些時段會一直被擋住，系統不會自動放掉。請在 isoPOS 確認或取消。'),
+  show(...(tabs ? [tabs] : []), card(`未確認保留 ${list.length} 筆`, h('p', {class: 'muted small'}, '客人在 LINE 選了時段、你還沒在 isoPOS 確認。這些時段會一直被擋住，系統不會自動放掉。請在 isoPOS 確認或取消。'),
     ...Object.entries(byDay).flatMap(([day, items]) => [h('div', {class: 'day'}, dayLabel(day)),
       ...items.map(x => h('div', {class: 'item'},
         h('div', null, h('div', null, h('strong', null, hhmm(x.time)), ' ', x.name || ''),
@@ -138,8 +150,9 @@ async function holds() {
 }
 
 async function waiting() {
-  const {waiting: list} = await api('/waiting');
-  show(card(`等峻回覆 ${list?.length ?? 0} 位`,
+  const tabs = await designerTabs('waiting');
+  const {waiting: list} = await api('/waiting' + dq());
+  show(...(tabs ? [tabs] : []), card(`等${whoName()}回覆 ${list?.length ?? 0} 位`,
     h('p', {class: 'muted small'}, '客人選了「等峻回覆」後，小幫手不會回他。你在 LINE 回完、事情處理好了，按「已回覆」，小幫手就會恢復回覆這位客人。'),
     ...(list?.filter(w => w.ref).length > 1 ? [h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => confirmResolveAll(list.filter(w => w.ref))}, `全部已回覆（${list.filter(w => w.ref).length} 位）`))] : []),
     ...(list?.length ? list.map(w => h('div', {class: 'item'},
@@ -157,7 +170,7 @@ function confirmResolveAll(items) {
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
           try {
-            const r = await api('/waiting/resolve-all', {method: 'POST', body: JSON.stringify({refs: items.map(w => w.ref)})});
+            const r = await api('/waiting/resolve-all' + dq(), {method: 'POST', body: JSON.stringify({refs: items.map(w => w.ref)})});
             close(); await go('waiting');
             if (r?.changed > 0) main.prepend(h('div', {class: 'demo'}, `已處理 ${r.resolved} 位；有 ${r.changed} 位剛剛又按了「等峻回覆」，留在清單上。`));
           } catch (err) { close(); fail(err); }
@@ -174,7 +187,7 @@ function confirmResolve(w) {
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
-          try { await api('/waiting/resolve', {method: 'POST', body: JSON.stringify({ref: w.ref})}); close(); go('waiting'); }
+          try { await api('/waiting/resolve' + dq(), {method: 'POST', body: JSON.stringify({ref: w.ref})}); close(); go('waiting'); }
           catch (err) {
             close();
             if (err?.code === 409) { await go('waiting'); main.prepend(h('div', {class: 'demo'}, '這位客人剛剛又有新動作，清單已更新，請再看一次。')); }
@@ -315,6 +328,7 @@ async function login() {
 
 // ---------- demo data (fake; only with ?demo=1) ----------
 function demo(path, init) {
+  path = path.split('?')[0];
   const iso = (d, h) => { const t = new Date(); t.setUTCDate(t.getUTCDate() + d); t.setUTCHours(h, 0, 0, 0); return t.toISOString(); };
   const day = d => iso(d, 0).slice(0, 10);
   const jun = cache.demoJun ||= {id: 'jun', name: 'JUN', store: 'FINUS 1 店', status: 'active', line_connected: true,
