@@ -1,0 +1,107 @@
+// V145 一條龍: the real designer setup page. Sign in with the invited Gmail (Google), then: 基本資料 → 時段 → 綁定 LINE →
+// 本人測試 → 送出核准. The API only ever returns this designer's own data. Nothing secret is kept in the page: the LINE keys
+// are sent once and never shown again.
+const CFG = window.FINUS_ADMIN_CONFIG || {};
+const main = document.getElementById('main'), whoEl = document.getElementById('who');
+const h = (tag, attrs, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) {
+  if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'style') Object.assign(e.style, v); else if (v != null && v !== false) e.setAttribute(k, v === true ? '' : v); }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; };
+const card = (title, ...kids) => h('section', {class: 'card'}, h('h2', null, title), ...kids);
+const store = {get: () => { try { return sessionStorage.getItem('finus_designer_token'); } catch { return null; } }, set: v => { try { v ? sessionStorage.setItem('finus_designer_token', v) : sessionStorage.removeItem('finus_designer_token'); } catch {} }};
+const HOURS = []; for (let m = 11 * 60; m <= 21 * 60; m += 30) HOURS.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + (m % 60 ? '30' : '00'));
+const REASON = {employee_taken: '這個 isoPOS 名字已經有人用了', unknown_employee: '請從清單選 isoPOS 名字', invalid_slots: '時段格式不對（燙染只能整點）', invalid_name: '稱呼請填 1～12 個字',
+  not_editable: '已核准開放，要修改請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
+  token_rejected: 'LINE 不接受這組 access token，請重新發行後再貼', line_unreachable: '暫時連不到 LINE，稍後再試', bot_in_use: '這個 LINE 官方帳號已經綁在別人身上',
+  checklist_incomplete: '還有項目沒完成', not_invited: '這個 Gmail 沒有被邀請，請找峻確認', invite_expired: '邀請已過期，請峻重新寄一次', disabled: '這個帳號已停用'};
+async function api(path, init = {}) {
+  const t = store.get();
+  const r = await fetch(CFG.API_BASE + path, {...init, headers: {'content-type': 'application/json', ...(t ? {authorization: 'Bearer ' + t} : {}), ...(init.headers || {})}});
+  if (r.status === 401) { store.set(null); login(); throw {code: 401}; }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw {code: r.status, reason: body.reason || body.error};
+  return body;
+}
+function login(message) {
+  whoEl.textContent = '設計師設定';
+  main.replaceChildren(card('用 Google 登入', h('p', null, '請用峻邀請你的 Gmail 登入。只有那個 Gmail 進得來。'),
+    message ? h('p', {class: 'warn'}, message) : null,
+    CFG.GOOGLE_CLIENT_ID ? h('div', {id: 'gbtn'}) : h('p', {class: 'muted'}, 'Google 登入還沒設定好，請找峻。')));
+  if (!CFG.GOOGLE_CLIENT_ID) return;
+  const ready = () => {
+    google.accounts.id.initialize({client_id: CFG.GOOGLE_CLIENT_ID, callback: async r => {
+      try { const s = await fetch(CFG.API_BASE + '/designer/google', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({credential: r.credential})});
+        const b = await s.json().catch(() => ({}));
+        if (!s.ok) return login(REASON[b.error] || '登入失敗，請再試一次');
+        store.set(b.token); render();
+      } catch { login('暫時連不到系統，稍後再試'); } }});
+    google.accounts.id.renderButton(document.getElementById('gbtn'), {theme: 'outline', size: 'large', text: 'signin_with', locale: 'zh-TW'});
+  };
+  if (window.google?.accounts?.id) ready(); else window.addEventListener('load', () => window.google?.accounts?.id ? ready() : login('Google 登入載入失敗，請重新整理'), {once: true});
+}
+const mark = ok => h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○');
+function grid(name, chosen, onlyHours) {
+  return h('div', {class: 'grid3'}, ...HOURS.filter(t => !onlyHours || t.endsWith(':00')).map(t => h('label', {class: 'slot'}, h('input', {type: 'checkbox', name, value: t, checked: chosen.includes(t)}), t)));
+}
+let poll = null;
+async function render() {
+  clearTimeout(poll);
+  let data; try { data = await api('/me'); } catch (e) { if (e.code !== 401) main.replaceChildren(card('暫時讀不到', h('p', null, '稍後再試。'))); return; }
+  const me = data.me, steps = [];
+  whoEl.textContent = me.name + '・' + (me.store || '');
+  const st = {setup: '設定中', pending: '等峻核准', active: '已開放'}[me.status] || me.status;
+  steps.push(card('目前進度', h('p', null, '狀態：', h('strong', null, st)),
+    h('ul', {class: 'muted small'}, ...[['基本資料與 isoPOS', me.profile], ['綁定 LINE 官方帳號', me.line_bound], ['LINE Webhook 驗證', me.webhook], ['本人配對', me.tester], ['小幫手已回覆你', me.test_reply], ['班表已從 isoPOS 載入', me.schedule]]
+      .map(([t, ok]) => h('li', null, mark(ok), ' ', t)))));
+  const editable = ['setup', 'pending'].includes(me.status);
+  // 1. 基本資料 + 時段
+  const msg1 = h('p', {class: 'warn'});
+  const nameI = h('input', {type: 'text', value: me.name || '', maxlength: 12});
+  const staff = (data.staff || []).filter(s => !s.taken);
+  const sel = h('select', null, h('option', {value: ''}, '請選擇'), ...staff.map(s => h('option', {value: s.id, selected: s.id === me.employee}, s.name)));
+  const cut = me.slots?.cutSlots || [], perm = me.slots?.permColorSlots || [];
+  steps.push(card('1 基本資料與時段',
+    h('label', {class: 'f'}, '稱呼（客人看到的名字）', nameI),
+    h('label', {class: 'f'}, '你在 isoPOS 的名字', sel, h('span', {class: 'hint'}, '名單每小時從 isoPOS 更新；找不到自己請找峻。')),
+    h('div', {class: 'f'}, '洗剪可約時段', grid('cut', cut)), h('div', {class: 'f'}, '燙染可約時段（整點）', grid('perm', perm, true)),
+    msg1, editable ? h('button', {class: 'btn primary', onclick: async e => {
+      e.target.disabled = true; msg1.textContent = '';
+      const pick = n => [...document.querySelectorAll(`input[name=${n}]:checked`)].map(x => x.value);
+      try { await api('/me/profile', {method: 'POST', body: JSON.stringify({displayName: nameI.value, employee: Number(sel.value) || null, cut: pick('cut'), perm: pick('perm')})}); render(); }
+      catch (err) { msg1.textContent = REASON[err.reason] || '儲存失敗'; e.target.disabled = false; }
+    }}, '儲存') : h('p', {class: 'muted small'}, '已開放；要修改請找峻。')));
+  // 2. 綁定 LINE
+  const msg2 = h('p', {class: 'warn'});
+  const sec = h('input', {type: 'password', autocomplete: 'off', placeholder: 'Channel secret'}), tok = h('input', {type: 'password', autocomplete: 'off', placeholder: 'Channel access token'});
+  steps.push(card('2 綁定你的 LINE 官方帳號',
+    me.line_bound ? h('p', null, '已綁定：', h('strong', null, me.line_name || ''), ' ', me.line_id || '') : null,
+    h('ol', {class: 'small'},
+      h('li', null, '打開 LINE Developers → 你的官方帳號 → Messaging API'),
+      h('li', null, 'Webhook URL 貼上：', h('code', {style: {wordBreak: 'break-all'}}, data.webhookUrl), ' ', h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText(data.webhookUrl); e.target.textContent = '已複製'; }}, '複製')),
+      h('li', null, '把 Channel secret（Basic settings）和 Channel access token（Messaging API，按 Issue）貼到下面'),
+      h('li', null, '按「檢查並綁定」後，回到 LINE Developers 按 Verify、打開 Use webhook'),
+      h('li', null, 'LINE 官方帳號後台 → 回應設定：關閉「自動回應訊息」')),
+    h('label', {class: 'f'}, 'Channel secret', sec), h('label', {class: 'f'}, 'Channel access token', tok), msg2,
+    h('button', {class: 'btn primary', onclick: async e => {
+      e.target.disabled = true; msg2.textContent = '';
+      try { const r = await api('/me/line', {method: 'POST', body: JSON.stringify({channelSecret: sec.value.trim(), accessToken: tok.value.trim()})}); sec.value = tok.value = ''; msg2.className = 'ok'; msg2.textContent = '已連上：' + r.botName; setTimeout(render, 1200); }
+      catch (err) { msg2.className = 'warn'; msg2.textContent = REASON[err.reason] || '綁定失敗'; e.target.disabled = false; }
+    }}, me.line_bound ? '換一組金鑰' : '檢查並綁定'),
+    h('p', {class: 'muted small'}, '金鑰會加密保存，送出後不會再顯示，也不會出現在任何聊天或畫面。')));
+  // 3. 本人測試
+  const codeBox = h('p', {class: 'code'});
+  steps.push(card('3 本人測試',
+    h('p', {class: 'small'}, '先用你自己的手機加入你的官方帳號，然後：'),
+    h('button', {class: 'btn', onclick: async () => { try { const r = await api('/me/pairing', {method: 'POST', body: '{}'}); codeBox.textContent = `傳這句給你的官方帳號：FINUS測試 ${r.code}`; } catch { codeBox.textContent = '產生失敗，稍後再試'; } }}, '產生配對碼'), codeBox,
+    h('p', {class: 'small'}, '收到「連線成功」後，再傳「快速預約」從頭試一次。'),
+    h('p', {class: 'muted small'}, '還沒核准前，小幫手只會回你本人，客人傳訊息不會收到回覆。')));
+  // 4. 送出
+  const ready = me.profile && me.line_bound && me.webhook && me.test_reply && me.schedule;
+  const msg4 = h('p', {class: 'warn'});
+  steps.push(card('4 送出核准',
+    me.status === 'setup' ? h('button', {class: 'btn primary', disabled: !ready, onclick: async e => { e.target.disabled = true;
+      try { await api('/me/submit', {method: 'POST', body: '{}'}); render(); } catch (err) { msg4.textContent = REASON[err.reason] || '送出失敗'; e.target.disabled = false; } }}, ready ? '送出給峻核准' : '完成上面所有項目後才能送出')
+      : h('p', null, me.status === 'pending' ? '已送出，等峻核准。核准後客人就能在你的官方帳號預約。' : '已開放！'), msg4));
+  main.replaceChildren(...steps);
+  if (me.status !== 'active') poll = setTimeout(() => { if (!document.activeElement || !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) render(); else poll = setTimeout(render, 8000); }, 8000);
+}
+store.get() ? render() : login();

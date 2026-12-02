@@ -104,21 +104,74 @@ async function overview() {
   );
 }
 
+const ONB = {invited: '已邀請・等登入', setup: '設定中', pending: '等你核准', active: '已開放', paused: '已暫停'};
 async function designers() {
-  const {designers: list} = cache.overview || await api('/overview');
+  const [{designers: list}, onb] = await Promise.all([cache.overview || api('/overview'), api('/onboarding').catch(err => { if (err?.code === 401) throw err; return null; })]);
+  const others = onb?.designers || [];
   show(
-    ...(list || []).map(d => {
+    ...(list || []).filter(d => d.id === 'jun' || !others.length || ['active', 'paused'].includes(d.status)).map(d => {
       const on = d.status === 'active', can = d.status === 'active' || d.status === 'paused';
       return card(null,
         h('div', {class: 'row'},
           h('div', null, h('div', {class: 'head'}, d.name || d.id), h('div', {class: 'muted small'}, `${d.store || ''}・${STATUS[d.status] || d.status}・${d.line_connected ? 'LINE 已連接' : 'LINE 未連接'}`)),
           h('button', {class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-label': 'LINE 自動回覆', disabled: !can, onclick: () => confirmSwitch(d, on ? 'paused' : 'active')})),
-        h('p', {class: 'muted small'}, can ? (on ? '自動回覆開著：客人在 LINE 可以自己約。' : '自動回覆關著：LINE 官方帳號照常收訊息，但小幫手不回。') : '這位設計師還沒啟用，開關不能用。'));
+        h('p', {class: 'muted small'}, can ? (on ? '自動回覆開著：客人在 LINE 可以自己約。' : '自動回覆關著：LINE 官方帳號照常收訊息，但小幫手不回。') : ''));
     }),
-    card('VJ', h('p', {class: 'muted small'}, 'VJ 目前還在 GPT 的試營運系統上，還沒搬過來，這裡先不顯示她的開關。')),
-    card('新增設計師', h('p', {class: 'muted small'}, '測試版：可以先把所有自訂項目點一遍（店別、時段、16 組配色、三句話、LINE 預覽）。不會儲存。'),
-      h('a', {class: 'btn primary', href: 'setup.html' + (DEMO ? '?demo=1' : ''), style: 'display:inline-block;text-decoration:none'}, '新增設計師（測試版）'))
+    // V145 一條龍: everyone being onboarded, with the checklist the designer sees.
+    ...others.map(o => onboardingCard(o)),
+    onb ? inviteCard() : card('新增設計師', h('p', {class: 'muted small'}, '新增設計師功能還沒上線。'))
   );
+}
+function onboardingCard(o) {
+  const items = [['基本資料與 isoPOS', o.profile], ['綁定 LINE', o.line_bound], ['Webhook 驗證', o.webhook], ['本人配對', o.tester], ['小幫手回覆', o.test_reply], ['班表載入', o.schedule]];
+  const act = (action, label, primary) => h('button', {class: 'btn' + (primary ? ' primary' : ''), onclick: () => confirmDecide(o, action, label)}, label);
+  return card(null,
+    h('div', {class: 'row'}, h('div', null, h('div', {class: 'head'}, o.name), h('div', {class: 'muted small'}, `${o.store || ''}・${ONB[o.status] || o.status}・${o.email || ''}`))),
+    h('ul', {class: 'muted small'}, ...items.map(([t, ok]) => h('li', null, h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○'), ' ', t))),
+    o.line_name ? h('p', {class: 'muted small'}, `LINE：${o.line_name} ${o.line_id || ''}`) : null,
+    h('div', {class: 'actions'},
+      o.status === 'pending' ? act('approve', '核准開放', true) : null,
+      o.status === 'pending' ? act('send_back', '退回修改') : null,
+      ['invited', 'setup'].includes(o.status) ? h('button', {class: 'btn', onclick: async e => { e.target.disabled = true;
+        try { const r = await api('/designers/reinvite', {method: 'POST', body: JSON.stringify({designer: o.designer})}); showInvite(o.name, r.inviteUrl); } catch (err) { fail(err); } }}, '重新產生邀請') : null,
+      ['invited', 'setup', 'pending'].includes(o.status) ? act('void', '作廢') : null,
+      ['active', 'paused'].includes(o.status) ? act('disable', '停用（離職）') : null));
+}
+function inviteCard() {
+  const name = h('input', {type: 'text', maxlength: 12, placeholder: '例如：VJ'}), email = h('input', {type: 'text', inputmode: 'email', placeholder: '設計師的 Gmail'});
+  const storeSel = h('select', null, h('option', {value: 'finus-1'}, '民生店'));
+  const msg = h('p', {class: 'muted small'});
+  return card('新增設計師',
+    h('p', {class: 'muted small'}, '填好後按「產生邀請」，把連結用 LINE 傳給設計師。只有這個 Gmail 能用連結登入，24 小時內有效。'),
+    h('label', {class: 'f'}, '稱呼', name), h('label', {class: 'f'}, '店別', storeSel), h('label', {class: 'f'}, 'Gmail', email), msg,
+    h('button', {class: 'btn primary', onclick: async e => {
+      e.target.disabled = true; msg.textContent = '';
+      try { const r = await api('/designers/invite', {method: 'POST', body: JSON.stringify({name: name.value.trim(), store: storeSel.value, email: email.value.trim()})}); delete cache.overview; await go('designers'); showInvite(name.value.trim(), r.inviteUrl); }
+      catch (err) { msg.textContent = err?.reason === 'email_in_use' ? '這個 Gmail 已經邀請過了' : err?.reason === 'invalid_request' ? '請確認稱呼和 Gmail' : '產生失敗，稍後再試'; e.target.disabled = false; }
+    }}, '產生邀請'),
+    h('p', {class: 'muted small'}, h('a', {href: 'setup.html?demo=1'}, '看設定頁示範（不會儲存）')));
+}
+function showInvite(name, url) {
+  const close = () => box.remove();
+  const text = `${name}，這是 FINUS 預約小幫手的設定連結，請用你的 Gmail 登入，照步驟完成就好：\n${url}`;
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(`${name} 的邀請連結`, h('p', {class: 'small', style: {wordBreak: 'break-all'}}, url),
+      h('div', {class: 'actions'},
+        h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText(text); e.target.textContent = '已複製'; }}, '複製訊息'),
+        h('a', {class: 'btn primary', href: 'https://line.me/R/share?text=' + encodeURIComponent(text), style: 'text-decoration:none'}, '用 LINE 傳'),
+        h('button', {class: 'btn', onclick: close}, '關閉'))));
+  document.body.append(box);
+}
+function confirmDecide(o, action, label) {
+  const close = () => box.remove();
+  const why = {approve: '核准後，客人就能在他的 LINE 官方帳號預約。', send_back: '退回後他可以再修改，改好再送出。', void: '作廢後邀請失效、已綁定的金鑰會刪除。', disable: '停用後小幫手停止回覆、金鑰刪除、他不能再登入。'}[action];
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(`${label}：${o.name}？`, h('p', null, why),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true;
+          try { await api('/designers/decide', {method: 'POST', body: JSON.stringify({designer: o.designer, action})}); cache = {}; close(); go('designers'); }
+          catch (err) { close(); fail(err); } }}, label))));
+  document.body.append(box);
 }
 
 function confirmSwitch(d, status) {
@@ -336,6 +389,9 @@ function demo(path, init) {
       permColorSlots: ['12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], sameDayCutoffMinutes: 30}, personal_rules: {weekendEarlyCut: {starts: ['12:30', '13:30', '14:30', '15:30'], releaseWeekday: 3}}}};
   if (path === '/designer-status') { jun.status = JSON.parse(init.body).status; return Promise.resolve({ok: true}); }
   if (jun.confirm_notify === undefined) { jun.confirm_notify = false; jun.notify_month = {sent: 0, skipped: 0}; }
+  if (path === '/onboarding') return Promise.resolve({designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook: true, tester: true, test_reply: true, schedule: true}])});
+  if (path === '/designers/invite' || path === '/designers/reinvite') return Promise.resolve({ok: true, inviteUrl: location.origin + '/finus-admin/designer.html?invite=demo'});
+  if (path === '/designers/decide') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); if (o) o.status = {approve: 'active', send_back: 'setup', void: 'left', disable: 'left'}[b.action]; window.demoOnb = window.demoOnb.filter(x => x.status !== 'left'); return Promise.resolve({ok: true}); }
   if (path === '/confirm-notify') { jun.confirm_notify = JSON.parse(init.body).on; return Promise.resolve({ok: true}); }
   if (path === '/overview') return Promise.resolve({designers: [jun], status: {now: new Date().toISOString(), snapshot_newest: iso(0, 3), snapshot_expires: iso(1, 9),
     past_daily_due: true, refreshed_today: true, stale_working_days: 0, open_cut_days: 22, months: [day(0).slice(0, 7)], held_slots: 3, waiting_for_jun: 2,

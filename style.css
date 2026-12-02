@@ -36,3 +36,7 @@ dl.rows dt{color:var(--muted)}dl.rows dd{margin:0;text-align:right;overflow-wrap
 .overlay .card{max-width:480px;width:100%}
 .actions{display:flex;gap:8px;justify-content:flex-end;margin:12px 0}
 code{font-size:13px;background:var(--soft);padding:1px 5px;border-radius:5px}
+/* V145 forms in the back office (invite) */
+label.f{display:grid;gap:6px;font-weight:700;font-size:14px;margin:6px 0}
+label.f input,label.f select{font:inherit;font-weight:400;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface);color:var(--ink);max-width:100%;min-width:0}
+.ok{color:var(--ok)}
