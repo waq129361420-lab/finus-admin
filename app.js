@@ -406,6 +406,8 @@ async function settings() {
       ['模板', st.template === 'shop-standard' ? '店內標準' : st.template],
       ['洗剪時段', (v.cutSlots || []).join('、') || '—'],
       ['燙染時段', (v.permColorSlots || []).join('、') || '—'],
+      // V154: designers set their own; JUN's availability does not use these.
+      ...(d.id !== 'jun' ? [['服務時間', `洗剪 ${Number.isInteger(v.cutMinutes) ? v.cutMinutes : 60} 分鐘・燙染 ${Number.isInteger(v.permMinutes) ? v.permMinutes : 90} 分鐘（設計師自己設定）`]] : []),
       ['當天預約', v.sameDayCutoffMinutes ? `開始前 ${v.sameDayCutoffMinutes} 分鐘截止` : '—'],
       ['上下班', '照預約表上打的上班 / 下班'],
       ...(w ? [['個人規則', `週六日 ${w.starts.join('、')} 洗剪，當週${WEEK[w.releaseWeekday]}才開放`]] : [])]),

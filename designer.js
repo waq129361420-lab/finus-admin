@@ -9,11 +9,12 @@ const h = (tag, attrs, ...kids) => { const e = document.createElement(tag); for 
 const card = (title, ...kids) => h('section', {class: 'card'}, h('h2', null, title), ...kids);
 const store = {get: () => { try { return sessionStorage.getItem('finus_designer_token'); } catch { return null; } }, set: v => { try { v ? sessionStorage.setItem('finus_designer_token', v) : sessionStorage.removeItem('finus_designer_token'); } catch {} }};
 // 上班時間 12:00～20:30 (JUN 2026-12-02).
+const MINUTES = []; for (let m = 30; m <= 300; m += 30) MINUTES.push(m); // V154 服務時間 choices (same as isoPOS)
 const HOURS = []; for (let m = 12 * 60; m <= 20 * 60 + 30; m += 30) HOURS.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + (m % 60 ? '30' : '00'));
 const REASON = {employee_taken: '這個 isoPOS 名字已經有人用了', unknown_employee: '請從清單選 isoPOS 名字', invalid_slots: '時段格式不對（燙染只能整點）', invalid_name: '稱呼請填 1～12 個字',
   not_editable: '已核准開放，要修改請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
   token_rejected: 'LINE 不接受這組 access token，請重新發行後再貼', line_unreachable: '暫時連不到 LINE，稍後再試', bot_in_use: '這個 LINE 官方帳號已經綁在別人身上',
-  checklist_incomplete: '還有項目沒完成', not_invited: '這個 Gmail 沒有被邀請，請找峻確認', invite_expired: '邀請已過期，請峻重新寄一次', disabled: '這個帳號已停用'};
+  checklist_incomplete: '還有項目沒完成', invalid_minutes: '服務時間請選 30～300 分鐘', not_invited: '這個 Gmail 沒有被邀請，請找峻確認', invite_expired: '邀請已過期，請峻重新寄一次', disabled: '這個帳號已停用'};
 // V146 店長代管: the owner opened this page from the owner backend (no designer login). Short session (1 hour).
 const ownerMode = () => { try { return sessionStorage.getItem('finus_designer_owner') === '1'; } catch { return false; } };
 function backToOwner() { store.set(null); try { sessionStorage.removeItem('finus_designer_owner'); } catch {} location.href = 'index.html#designers'; throw {code: 401}; }
@@ -77,6 +78,18 @@ async function render() {
       try { await api('/me/profile', {method: 'POST', body: JSON.stringify({displayName: nameI.value, employee: Number(sel.value) || null, cut: pick('cut'), perm: pick('perm')})}); render(); }
       catch (err) { msg1.textContent = REASON[err.reason] || '儲存失敗'; e.target.disabled = false; }
     }}, '儲存') : h('p', {class: 'muted small'}, '已開放；要修改請找峻。')));
+  // V154 服務時間: own 洗剪 / 燙染 length, any time (also after approval). Starts that would not fit are not offered.
+  const msgM = h('p', {class: 'warn'});
+  const minSel = (cur, def) => h('select', null, ...MINUTES.map(m => h('option', {value: m, selected: m === (Number.isInteger(cur) ? cur : def)}, `${m} 分鐘`)));
+  const cutM = minSel(me.slots?.cutMinutes, 60), permM = minSel(me.slots?.permMinutes, 90);
+  steps.push(card('服務時間', h('p', {class: 'muted small'}, '照你自己的速度設定。做不完的時段不會開給客人：服務要在下班前做完，也不會碰到 isoPOS 裡已有的預約。隨時可以改，下一次更新空位（約 1 小時內）生效。'),
+    h('label', {class: 'f'}, '洗剪', cutM), h('label', {class: 'f'}, '燙染', permM), msgM,
+    h('button', {class: 'btn primary', onclick: async e => {
+      e.target.disabled = true; msgM.className = 'warn'; msgM.textContent = '';
+      try { await api('/me/minutes', {method: 'POST', body: JSON.stringify({cutMinutes: Number(cutM.value), permMinutes: Number(permM.value)})}); msgM.className = 'ok'; msgM.textContent = '已儲存'; }
+      catch (err) { msgM.textContent = REASON[err.reason] || '儲存失敗'; }
+      e.target.disabled = false;
+    }}, '儲存服務時間')));
   // V148: 配色與文字 (any time, also after approval; takes effect on the next message).
   if (window.FinusAppearance) steps.push(card('配色與文字', h('p', {class: 'muted small'}, '隨時可以改，存好後下一則訊息起客人就會看到。'),
     window.FinusAppearance.editor({name: me.name, value: {theme: me.theme, texts: me.texts}, onSave: v => api('/me/appearance', {method: 'POST', body: JSON.stringify(v)})})));
