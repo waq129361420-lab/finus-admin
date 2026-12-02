@@ -9,7 +9,7 @@ const h = (tag, attrs, ...kids) => { const e = document.createElement(tag); for 
 const card = (title, ...kids) => h('section', {class: 'card'}, h('h2', null, title), ...kids);
 const store = {get: () => { try { return sessionStorage.getItem('finus_designer_token'); } catch { return null; } }, set: v => { try { v ? sessionStorage.setItem('finus_designer_token', v) : sessionStorage.removeItem('finus_designer_token'); } catch {} }};
 // 上班時間 12:00～20:30 (JUN 2026-12-02).
-const MINUTES = []; for (let m = 30; m <= 300; m += 30) MINUTES.push(m); // V154 服務時間 choices (same as isoPOS)
+const MINUTES = []; for (let m = 30; m <= 300; m += 30) MINUTES.push(m); // V155 服務時間 choices (same as isoPOS)
 const HOURS = []; for (let m = 12 * 60; m <= 20 * 60 + 30; m += 30) HOURS.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + (m % 60 ? '30' : '00'));
 const REASON = {employee_taken: '這個 isoPOS 名字已經有人用了', unknown_employee: '請從清單選 isoPOS 名字', invalid_slots: '時段格式不對（燙染只能整點）', invalid_name: '稱呼請填 1～12 個字',
   not_editable: '已核准開放，要修改請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
@@ -78,7 +78,7 @@ async function render() {
       try { await api('/me/profile', {method: 'POST', body: JSON.stringify({displayName: nameI.value, employee: Number(sel.value) || null, cut: pick('cut'), perm: pick('perm')})}); render(); }
       catch (err) { msg1.textContent = REASON[err.reason] || '儲存失敗'; e.target.disabled = false; }
     }}, '儲存') : h('p', {class: 'muted small'}, '已開放；要修改請找峻。')));
-  // V154 服務時間: own 洗剪 / 燙染 length, any time (also after approval). Starts that would not fit are not offered.
+  // V155 服務時間: own 洗剪 / 燙染 length, any time (also after approval). Starts that would not fit are not offered.
   const msgM = h('p', {class: 'warn'});
   const minSel = (cur, def) => h('select', null, ...MINUTES.map(m => h('option', {value: m, selected: m === (Number.isInteger(cur) ? cur : def)}, `${m} 分鐘`)));
   const cutM = minSel(me.slots?.cutMinutes, 60), permM = minSel(me.slots?.permMinutes, 90);
