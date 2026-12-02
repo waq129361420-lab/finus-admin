@@ -160,7 +160,7 @@ function inviteCard(stores) {
     h('button', {class: 'btn primary', onclick: async e => {
       e.target.disabled = true; msg.textContent = '';
       try { const r = await api('/designers/invite', {method: 'POST', body: JSON.stringify({name: name.value.trim(), store: storeSel.value, email: email.value.trim()})}); delete cache.overview; await go('designers'); showInvite(name.value.trim(), r.inviteUrl); }
-      catch (err) { msg.textContent = err?.reason === 'email_in_use' ? '這個 Gmail 已經邀請過了' : err?.reason === 'invalid_request' ? '請確認稱呼和 Gmail' : '產生失敗，稍後再試'; e.target.disabled = false; }
+      catch (err) { const why = err?.body?.reason || err?.body?.error; msg.textContent = why === 'email_in_use' ? '這個 Gmail 已經邀請過了' : why === 'invalid_request' ? '請確認稱呼和 Gmail' : why === 'unknown_store' ? '找不到這個店別' : '產生失敗，稍後再試'; e.target.disabled = false; }
     }}, '產生邀請'),
     h('p', {class: 'muted small'}, h('a', {href: 'setup.html?demo=1'}, '看設定頁示範（不會儲存）')));
 }
