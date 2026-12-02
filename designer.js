@@ -30,15 +30,12 @@ function login(message) {
   whoEl.textContent = '設計師設定';
   main.replaceChildren(card('用 Google 登入', h('p', null, '請用峻邀請你的 Gmail 登入。只有那個 Gmail 進得來。'),
     message ? h('p', {class: 'warn'}, message) : null,
-    CFG.GOOGLE_CLIENT_ID ? h('div', {id: 'gbtn'}) : h('p', {class: 'muted'}, 'Google 登入還沒設定好，請找峻。')));
+    CFG.GOOGLE_CLIENT_ID ? h('div', {id: 'gbtn'}) : h('p', {class: 'muted'}, 'Google 登入還沒設定好，請找峻。'),
+    CFG.GOOGLE_CLIENT_ID ? h('p', {class: 'muted small'}, '手機按了沒反應或一片空白？', h('button', {class: 'btn', onclick: googleRedirect}, '改用整頁登入')) : null));
   if (!CFG.GOOGLE_CLIENT_ID) return;
   const ready = () => {
     google.accounts.id.initialize({client_id: CFG.GOOGLE_CLIENT_ID, callback: async r => {
-      try { const s = await fetch(CFG.API_BASE + '/designer/google', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({credential: r.credential})});
-        const b = await s.json().catch(() => ({}));
-        if (!s.ok) return login(REASON[b.error] || '登入失敗，請再試一次');
-        store.set(b.token); render();
-      } catch { login('暫時連不到系統，稍後再試'); } }});
+      signIn(r.credential); }});
     google.accounts.id.renderButton(document.getElementById('gbtn'), {theme: 'outline', size: 'large', text: 'signin_with', locale: 'zh-TW'});
   };
   if (window.google?.accounts?.id) ready(); else window.addEventListener('load', () => window.google?.accounts?.id ? ready() : login('Google 登入載入失敗，請重新整理'), {once: true});
@@ -131,4 +128,44 @@ async function render() {
   const tick = () => { poll = busy() ? setTimeout(tick, 8000) : (render(), null); };
   if (me.status !== 'active') poll = setTimeout(tick, 8000);
 }
-store.get() ? render() : ownerMode() ? (() => { try { backToOwner(); } catch {} })() : login();
+async function signIn(credential) {
+  try { const s = await fetch(CFG.API_BASE + '/designer/google', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({credential})});
+    const b = await s.json().catch(() => ({}));
+    if (!s.ok) return login(REASON[b.error] || '登入失敗，請再試一次');
+    store.set(b.token); render();
+  } catch { login('暫時連不到系統，稍後再試'); }
+}
+// Mobile: a full-page Google sign-in (no popup). Google sends the ID token back in the address fragment; the API checks it
+// exactly as it checks the button's. The nonce stops a token made for another page from being replayed here.
+const PAGE = location.origin + location.pathname;
+function googleRedirect() {
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  try { sessionStorage.setItem('finus_google_nonce', nonce); } catch {}
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({client_id: CFG.GOOGLE_CLIENT_ID, redirect_uri: PAGE,
+    response_type: 'id_token', scope: 'openid email', nonce, state: nonce, prompt: 'select_account'});
+}
+function googleReturn() {
+  if (!/(^#|&)(id_token|error)=/.test(location.hash)) return false;
+  const q = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', PAGE + location.search);
+  let want = null; try { want = sessionStorage.getItem('finus_google_nonce'); sessionStorage.removeItem('finus_google_nonce'); } catch {}
+  const tok = q.get('id_token');
+  let nonce = null; try { nonce = JSON.parse(atob(tok.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).nonce; } catch {}
+  if (!tok || !want || q.get('state') !== want || nonce !== want) { login(q.get('error') === 'access_denied' ? '已取消登入' : '登入沒有完成，請再試一次'); return true; }
+  signIn(tok); return true;
+}
+// Google refuses sign-in inside app browsers (LINE, Facebook, Instagram). LINE can hand the page to Safari/Chrome itself.
+function inAppBrowser() {
+  const ua = navigator.userAgent || '';
+  if (/\bLine\//i.test(ua)) {
+    const u = new URL(location.href);
+    if (u.searchParams.get('openExternalBrowser') !== '1') { u.searchParams.set('openExternalBrowser', '1'); location.replace(u.href); return true; }
+  }
+  if (!/\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua)) return false;
+  whoEl.textContent = '設計師設定';
+  const copied = h('p', {class: 'ok'});
+  main.replaceChildren(card('請改用 Safari 或 Chrome 開啟', h('p', null, 'Google 不允許在 LINE 等 App 裡面登入。'),
+    h('ol', null, h('li', null, '按右上角「⋯」或分享鍵，選「用瀏覽器開啟」'), h('li', null, '或按下面複製連結，貼到 Safari / Chrome')),
+    h('button', {class: 'btn primary', onclick: () => navigator.clipboard?.writeText(location.href.replace(/[?&]openExternalBrowser=1/, '')).then(() => { copied.textContent = '已複製，請貼到 Safari / Chrome'; }, () => { copied.textContent = location.href; })}, '複製連結'), copied));
+  return true;
+}
+if (!googleReturn()) store.get() ? render() : ownerMode() ? (() => { try { backToOwner(); } catch {} })() : inAppBrowser() || login();
