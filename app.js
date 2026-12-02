@@ -81,6 +81,24 @@ async function api(path, init = {}) {
 }
 
 // ---------- screens ----------
+// V160 立即更新: re-read today and tomorrow from isoPOS now (also runs by itself every 5 minutes, 08:00-22:00).
+function refreshCard() {
+  const msg = h('p', {class: 'muted small'}, '今天和明天每 5 分鐘自動從 isoPOS 更新一次（早上 8 點到晚上 10 點）。剛在 isoPOS 改了預約，可以按一下馬上更新。');
+  const last = h('p', {class: 'muted small'});
+  (DEMO ? Promise.resolve({last_ok_at: new Date().toISOString()}) : api('/refresh-status')).then(r => { last.textContent = r?.last_ok_at ? '上次更新 ' + when(r.last_ok_at) : ''; }).catch(() => {});
+  return card('從 isoPOS 更新', msg, last, h('button', {class: 'btn primary', onclick: async e => {
+    e.target.disabled = true; msg.textContent = '更新中…';
+    try {
+      const r = DEMO ? {ok: true} : await api('/refresh-now', {method: 'POST', body: '{}'});
+      msg.textContent = r.ok ? '✓ 已更新今天和明天，客人現在看到的就是最新的空位。' : '更新失敗，稍後再試';
+      last.textContent = '上次更新 ' + when(new Date().toISOString());
+    } catch (err) {
+      const b = err?.body || {};
+      msg.textContent = b.reason === 'too_soon' ? `剛剛才更新過，${b.retryAfter || 30} 秒後可以再按。` : '更新失敗，稍後再試';
+    }
+    setTimeout(() => { e.target.disabled = false; }, 5000);
+  }}, '立即更新'));
+}
 async function overview() {
   const {status: s, designers} = cache.overview = await api('/overview');
   const issues = summarize(s);
@@ -91,6 +109,7 @@ async function overview() {
     card(null, h('p', {class: 'head ' + (issues.length ? 'warn' : 'ok')}, issues.length ? '需要注意' : '一切正常'),
       issues.map(t => h('p', {class: 'issue'}, '・' + t)),
       h('p', {class: 'muted small'}, '更新時間 ' + (when(s?.now) || '—'))),
+    refreshCard(),
     h('div', {class: 'grid'},
       card('未確認保留', h('div', {class: 'big'}, s?.held_slots ?? 0), h('div', {class: 'muted small'}, '筆，會擋住時段')),
       card('等峻回覆', h('div', {class: 'big'}, s?.waiting_for_jun ?? 0), h('div', {class: 'muted small'}, '位客人'))),

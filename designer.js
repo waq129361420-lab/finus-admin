@@ -53,6 +53,14 @@ async function render() {
   const me = data.me, steps = [];
   whoEl.textContent = me.name + '・' + (me.store || '');
   const st = {setup: '設定中', pending: '等峻核准', active: '已開放'}[me.status] || me.status;
+  // V160 立即更新: re-read my today and tomorrow from isoPOS now.
+  const msgR = h('p', {class: 'muted small'}, '今天和明天每 5 分鐘會自動從 isoPOS 更新。剛在 isoPOS 改了預約、班表，可以按一下馬上更新。');
+  const refreshCard = card('從 isoPOS 更新', msgR, h('button', {class: 'btn', onclick: async e => {
+    e.target.disabled = true; msgR.textContent = '更新中…';
+    try { await api('/me/refresh', {method: 'POST', body: '{}'}); msgR.textContent = '✓ 已更新今天和明天。'; }
+    catch (err) { msgR.textContent = err?.reason === 'too_soon' ? '剛剛才更新過，等一下再按。' : '更新失敗，稍後再試'; }
+    setTimeout(() => { e.target.disabled = false; }, 5000);
+  }}, '立即更新'));
   steps.push(card('目前進度', h('p', null, '狀態：', h('strong', null, st)),
     h('ul', {class: 'muted small'}, ...[['基本資料與 isoPOS', me.profile], ['綁定 LINE 官方帳號', me.line_bound], ['LINE Webhook 驗證', me.webhook], ['本人配對', me.tester], ['小幫手已回覆你', me.test_reply], ['班表已從 isoPOS 載入', me.schedule]]
       .map(([t, ok]) => h('li', null, mark(ok), ' ', t)))));
@@ -141,6 +149,7 @@ async function render() {
     me.status === 'setup' ? h('button', {class: 'btn primary', disabled: !ready, onclick: async e => { e.target.disabled = true;
       try { await api('/me/submit', {method: 'POST', body: '{}'}); render(); } catch (err) { msg4.textContent = REASON[err.reason] || '送出失敗'; e.target.disabled = false; } }}, ready ? '送出給峻核准' : '完成上面所有項目後才能送出')
       : h('p', null, me.status === 'pending' ? '已送出，等峻核准。核准後客人就能在你的官方帳號預約。' : '已開放！'), msg4));
+  if (me.profile) steps.push(refreshCard);
   main.replaceChildren(...steps);
   // Refresh the checklist every 8 s, but never while someone is typing or has unsaved 配色與文字 changes.
   const busy = () => (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) || !!document.querySelector('.appearance[data-dirty]');
