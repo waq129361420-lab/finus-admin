@@ -129,6 +129,7 @@ function onboardingCard(o) {
     h('div', {class: 'row'}, h('div', null, h('div', {class: 'head'}, o.name), h('div', {class: 'muted small'}, `${o.store || ''}・${ONB[o.status] || o.status}・${o.email || ''}`))),
     h('ul', {class: 'muted small'}, ...items.map(([t, ok]) => h('li', null, h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○'), ' ', t))),
     o.line_name ? h('p', {class: 'muted small'}, `LINE：${o.line_name} ${o.line_id || ''}`) : null,
+    o.line_bound ? webhookBox(o) : null,
     h('div', {class: 'actions'},
       o.status === 'pending' ? act('approve', '核准開放', true) : null,
       o.status === 'pending' ? act('send_back', '退回修改') : null,
@@ -138,6 +139,36 @@ function onboardingCard(o) {
       ['active', 'paused'].includes(o.status) ? act('disable', '停用（離職）') : null),
     // V146 店長代管: open their setup page directly, without their login.
     h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: e => actAs(o, e.target)}, '進入他的後台（代管）')));
+}
+// V158 一鍵切換: where the designer's LINE messages go. Only the owner can switch; customers are affected at once.
+function webhookBox(o) {
+  const w = o.webhook_state || {}, onUs = w.mode === 'assistant';
+  const where = onUs ? '目前：客人訊息由小幫手處理' : w.mode === 'previous' ? `目前：已退回原本設定（${w.previous_host || ''}）` : '目前：還沒切換（照原本的設定）';
+  return h('div', {class: 'webhook'},
+    h('p', {class: 'small'}, h('strong', null, where)),
+    w.previous_host ? h('p', {class: 'muted small'}, `原本的設定已記下：${w.previous_host}`) : null,
+    h('div', {class: 'actions'},
+      !onUs ? h('button', {class: 'btn primary', onclick: () => confirmWebhook(o, 'assistant')}, '切換到小幫手') : null,
+      onUs && w.previous_host ? h('button', {class: 'btn', onclick: () => confirmWebhook(o, 'previous')}, '退回原本設定') : null));
+}
+const WEBHOOK_REASON = {not_bound: '還沒綁定 LINE 金鑰', no_previous: '沒有記下原本的設定，無法退回', token_rejected: 'LINE 不接受這組金鑰，請重新綁定', line_unreachable: '暫時連不到 LINE，稍後再試', line_error: 'LINE 回傳錯誤，稍後再試'};
+function confirmWebhook(o, mode) {
+  const close = () => box.remove(), toUs = mode === 'assistant', msg = h('p', {class: 'warn'});
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(toUs ? `把 ${o.name} 切換到小幫手？` : `把 ${o.name} 退回原本設定？`,
+      h('p', null, toUs ? '按下後，客人傳到他官方帳號的訊息馬上改由小幫手處理。核准開放前，小幫手只回已配對的測試者，客人暫時不會收到回覆。原本的設定已記下，隨時可以退回。'
+        : `按下後，客人的訊息馬上回到原本的設定（${o.webhook_state?.previous_host || ''}），小幫手不再收到。`), msg,
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true; msg.textContent = '切換中…';
+          try {
+            const r = await api('/designers/webhook', {method: 'POST', body: JSON.stringify({designer: o.designer, mode})});
+            const notes = [r.verified ? '✓ LINE 測試成功' : `⚠️ LINE 測試沒有成功（${r.statusCode ?? '沒有回應'}），請稍後在 LINE Developers 按 Verify 再確認`];
+            if (r.useWebhook === false) notes.push('⚠️ 「Use webhook」是關的：請到 LINE Developers → Messaging API 打開 Use webhook，客人的訊息才會送進來');
+            if (toUs) notes.push('記得到「LINE 官方帳號」App → 設定 → 回應設定，關閉「自動回應訊息」');
+            box.replaceChildren(card(toUs ? '已切換到小幫手' : '已退回原本設定', ...notes.map(t => h('p', {class: 'small'}, t)),
+              h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: () => { close(); cache = {}; go('designers'); }}, '好'))));
+          } catch (err) { e.target.disabled = false; msg.textContent = WEBHOOK_REASON[err?.body?.reason] || '切換失敗，稍後再試'; } }}, toUs ? '切換' : '退回'))));
+  document.body.append(box);
 }
 async function actAs(o, btn) {
   if (DEMO) { main.prepend(h('div', {class: 'demo'}, `示範模式：正式版會直接打開 ${o.name} 的設定頁。`)); return; }
@@ -490,7 +521,8 @@ function demo(path, init) {
   if (path.startsWith('/appearance')) { if (init?.method === 'POST') { jun.look = JSON.parse(init.body); return Promise.resolve({ok: true}); } return Promise.resolve(jun.look || {theme: 'greige', texts: {}, name: '峻'}); }
   if (path === '/offpeak/hours') { const b = JSON.parse(init.body); jun.offpeak.cut_hours = b.cutHours; jun.offpeak.perm_halves = b.permHalves; return Promise.resolve({ok: true}); }
   if (path === '/offpeak') { const b = JSON.parse(init.body); jun.offpeak[b.switch] = b.on; return Promise.resolve({ok: true}); }
-  if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook: true, tester: true, test_reply: true, schedule: true}])});
+  if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook_state: {mode: null, previous_host: 'gpt-pilot.example.co'}, webhook: true, tester: true, test_reply: true, schedule: true}])});
+  if (path === '/designers/webhook') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); o.webhook_state = {...(o.webhook_state || {}), mode: b.mode, previous_host: 'gpt-pilot.example.co'}; return Promise.resolve({ok: true, mode: b.mode, verified: true, statusCode: 200, useWebhook: true}); }
   if (path === '/designers/invite' || path === '/designers/reinvite') return Promise.resolve({ok: true, inviteUrl: location.origin + '/finus-admin/designer.html?invite=demo'});
   if (path === '/designers/decide') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); if (o) o.status = {approve: 'active', send_back: 'setup', void: 'left', disable: 'left'}[b.action]; window.demoOnb = window.demoOnb.filter(x => x.status !== 'left'); return Promise.resolve({ok: true}); }
   if (path === '/confirm-notify') { jun.confirm_notify = JSON.parse(init.body).on; return Promise.resolve({ok: true}); }
