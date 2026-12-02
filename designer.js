@@ -93,6 +93,21 @@ async function render() {
   // V148: 配色與文字 (any time, also after approval; takes effect on the next message).
   if (window.FinusAppearance) steps.push(card('配色與文字', h('p', {class: 'muted small'}, '隨時可以改，存好後下一則訊息起客人就會看到。'),
     window.FinusAppearance.editor({name: me.name, value: {theme: me.theme, texts: me.texts}, onSave: v => api('/me/appearance', {method: 'POST', body: JSON.stringify(v)})})));
+  // V156 預約完成通知: the designer decides (it uses her paid LINE quota). Off by default.
+  const msgN = h('p', {class: 'warn'});
+  const notifyOn = me.notify?.on === true;
+  const setNotify = async (on, btn) => {
+    if (on && !confirm('打開後，客人預約成功時會用你的 LINE 推播額度送出「預約完成」通知。確定要打開嗎？')) return;
+    btn.disabled = true; msgN.className = 'warn'; msgN.textContent = '';
+    try { await api('/me/confirm-notify', {method: 'POST', body: JSON.stringify({on})}); render(); }
+    catch (err) { msgN.textContent = REASON[err.reason] || '儲存失敗'; btn.disabled = false; }
+  };
+  steps.push(card('預約完成通知',
+    h('p', {class: 'muted small'}, '客人預約成功時，LINE 會送一則「預約完成」給客人。這會用你的 LINE 推播額度，所以由你決定要不要打開，隨時可以關。'),
+    h('p', null, '目前：', h('strong', null, notifyOn ? '已打開' : '已關閉'),
+      me.notify ? `（本月已送出 ${me.notify.sentThisMonth} 則）` : ''),
+    msgN,
+    h('button', {class: 'btn primary', onclick: e => setNotify(!notifyOn, e.target)}, notifyOn ? '關閉通知' : '打開通知')));
   // 2. 綁定 LINE
   const msg2 = h('p', {class: 'warn'});
   const sec = h('input', {type: 'password', autocomplete: 'off', placeholder: 'Channel secret'}), tok = h('input', {type: 'password', autocomplete: 'off', placeholder: 'Channel access token'});
