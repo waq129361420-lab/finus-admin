@@ -101,8 +101,8 @@ async function render() {
       h('li', null, '用 Safari / Chrome 打開 ', link(DEV_URL), '，用管理你官方帳號的 LINE 登入 → Providers → 你的官方帳號 → Messaging API 類型的 channel'),
       h('li', null, '「Basic settings」分頁複製 Channel secret；「Messaging API」分頁最下面複製 Channel access token，貼到下面按「檢查並綁定」。',
         h('strong', null, '已經有 token 就直接複製，不要按 Reissue'), '（會讓舊的連線馬上失效）'),
-      h('li', null, 'Webhook URL 貼上：', h('code', {style: {wordBreak: 'break-all'}}, data.webhookUrl), ' ', h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText(data.webhookUrl); e.target.textContent = '已複製'; }}, '複製'),
-        '，按 Verify、打開 Use webhook。', h('strong', null, '官方帳號已經有客人在用的話，這一步等峻說可以再換'), '：換了之後客人的訊息就改由小幫手處理'),
+      h('li', null, h('strong', null, 'Webhook 不用自己設定'), '：綁好後跟峻說，峻會在後台按「切換到小幫手」。切換後客人的訊息就改由小幫手處理，原本的設定會先記下來，隨時可以退回。',
+        h('span', {class: 'muted'}, '（峻請你手動設定時才用：', h('code', {style: {wordBreak: 'break-all'}}, data.webhookUrl), ' ', h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText(data.webhookUrl); e.target.textContent = '已複製'; }}, '複製'), '）')),
       h('li', null, '打開 ', link(OA_URL), ' → 你的官方帳號 → 設定 → 回應設定：關閉「自動回應訊息」')),
     h('label', {class: 'f'}, 'Channel secret', sec), h('label', {class: 'f'}, 'Channel access token', tok), msg2,
     h('button', {class: 'btn primary', onclick: async e => {
