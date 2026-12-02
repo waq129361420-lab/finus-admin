@@ -40,3 +40,9 @@ code{font-size:13px;background:var(--soft);padding:1px 5px;border-radius:5px}
 label.f{display:grid;gap:6px;font-weight:700;font-size:14px;margin:6px 0}
 label.f input,label.f select{font:inherit;font-weight:400;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface);color:var(--ink);max-width:100%;min-width:0}
 .ok{color:var(--ok)}
+
+/* V150 淡季時段 */
+.offpeak-hours{display:grid;gap:8px;margin-top:8px}.offpeak-hours h3{margin:4px 0 0;font-size:15px}
+.offpeak-hours .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.offpeak-hours .slot{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-variant-numeric:tabular-nums;background:var(--surface)}
+.offpeak-hours .slot input{width:18px;height:18px;accent-color:var(--mocha)}

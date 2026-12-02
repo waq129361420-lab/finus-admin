@@ -339,9 +339,29 @@ function offpeakCard(d) {
     sw('all_days', '全時段', '每天都加開（含週末）', !o.season),
     h('ul', {class: 'muted small'},
       h('li', null, `加開的時段在預約日前 ${days} 天 00:00 開放。`),
-      h('li', null, '整點（12:00～18:00）沒人約燙染，也開給洗剪；同一個整點洗剪和燙染都可以約。'),
-      h('li', null, '半點（12:30～17:30）也開給燙染（燙染最晚 18:00 開始）。半點有人約洗剪就不開燙染，有人約燙染就不開洗剪。'),
-      h('li', null, '關掉後馬上回到平常規則，已經約好的不受影響。只有你的帳號有淡季模式。')));
+      h('li', null, '下面勾選的整點，沒人約燙染時也開給洗剪；同一個整點洗剪和燙染都可以約。'),
+      h('li', null, '下面勾選的半點也開給燙染（燙染最晚 18:00 開始）。半點有人約洗剪就不開燙染，有人約燙染就不開洗剪。'),
+      h('li', null, '關掉後馬上回到平常規則，已經約好的不受影響。只有你的帳號有淡季模式。')),
+    offpeakHours(d, o));
+}
+// V150: which hours 淡季 opens (JUN: 「12:00 不加開洗剪」「12:30 可以加開燙」).
+function offpeakHours(d, o) {
+  const CUT = ['12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], PERM = ['12:30', '13:30', '14:30', '15:30', '16:30', '17:30'];
+  const cut = new Set(o.cut_hours || CUT.slice(1)), perm = new Set(o.perm_halves || PERM);
+  const msg = h('p', {class: 'small'});
+  const grid = (list, set) => h('div', {class: 'grid3'}, ...list.map(t => h('label', {class: 'slot'},
+    h('input', {type: 'checkbox', checked: set.has(t), onchange: e => { e.target.checked ? set.add(t) : set.delete(t); msg.textContent = ''; }}), t)));
+  return h('div', {class: 'offpeak-hours'},
+    h('h3', null, '淡季加開哪些時段'),
+    h('div', {class: 'small'}, h('strong', null, '整點加開洗剪')), grid(CUT, cut),
+    h('div', {class: 'small'}, h('strong', null, '半點加開燙染')), grid(PERM, perm),
+    msg,
+    h('button', {class: 'btn primary', onclick: async e => {
+      e.target.disabled = true; msg.textContent = '儲存中…';
+      try { await api('/offpeak/hours', {method: 'POST', body: JSON.stringify({designer: d.id, cutHours: [...cut].sort(), permHalves: [...perm].sort()})}); msg.textContent = '✓ 已儲存，馬上生效。'; delete cache.overview; }
+      catch (err) { msg.textContent = '儲存失敗，稍後再試。'; }
+      e.target.disabled = false;
+    }}, '儲存時段'));
 }
 function confirmOffpeak(d, key, on) {
   const close = () => box.remove();
@@ -454,8 +474,9 @@ function demo(path, init) {
       permColorSlots: ['12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], sameDayCutoffMinutes: 30}, personal_rules: {weekendEarlyCut: {starts: ['12:30', '13:30', '14:30', '15:30'], releaseWeekday: 3}}}};
   if (path === '/designer-status') { jun.status = JSON.parse(init.body).status; return Promise.resolve({ok: true}); }
   if (jun.confirm_notify === undefined) { jun.confirm_notify = false; jun.notify_month = {sent: 0, skipped: 0}; }
-  jun.offpeak ||= {season: false, mon_thu: false, all_days: false, days_before: 2};
+  jun.offpeak ||= {season: false, mon_thu: false, all_days: false, days_before: 2, cut_hours: ['13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], perm_halves: ['12:30', '13:30', '14:30', '15:30', '16:30', '17:30']};
   if (path.startsWith('/appearance')) { if (init?.method === 'POST') { jun.look = JSON.parse(init.body); return Promise.resolve({ok: true}); } return Promise.resolve(jun.look || {theme: 'greige', texts: {}, name: '峻'}); }
+  if (path === '/offpeak/hours') { const b = JSON.parse(init.body); jun.offpeak.cut_hours = b.cutHours; jun.offpeak.perm_halves = b.permHalves; return Promise.resolve({ok: true}); }
   if (path === '/offpeak') { const b = JSON.parse(init.body); jun.offpeak[b.switch] = b.on; return Promise.resolve({ok: true}); }
   if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook: true, tester: true, test_reply: true, schedule: true}])});
   if (path === '/designers/invite' || path === '/designers/reinvite') return Promise.resolve({ok: true, inviteUrl: location.origin + '/finus-admin/designer.html?invite=demo'});
