@@ -379,11 +379,12 @@ async function home() {
   const todo = [];
   const item = (icon, tone, title, sub, onclick) => h('button', {class: 'todo', onclick}, h('span', {class: 'ico ' + tone}, icon), h('span', {class: 't'}, h('b', null, title), sub ? h('small', null, sub) : null), h('span', {class: 'chev'}, '›'));
   for (const d of board) {
-    if (d.waiting) todo.push(item('💬', 'w', `${nameOf(d)} 有 ${d.waiting} 位客人等回覆`, d.oldest_wait ? `最久等了 ${ago(d.oldest_wait)}` : '', () => openGuests(d.id, 'waiting')));
+    // JUN 2026-12-04: only what needs JUN himself. Other designers handle their own customers and months.
+    if (d.waiting && d.id === 'jun') todo.push(item('💬', 'w', `${nameOf(d)} 有 ${d.waiting} 位客人等回覆`, d.oldest_wait ? `最久等了 ${ago(d.oldest_wait)}` : '', () => openGuests(d.id, 'waiting')));
     if (d.status === 'pending') todo.push(item('✋', 'a', `${nameOf(d)} 設定好了，等你核准`, STORE_LABEL[d.store_id] || '', () => openPerson(d.id)));
     const x = health(d);
     if (x.tone === 'bad') todo.push(item('⚠️', 'w', `${nameOf(d)} ${x.line}`, 'isoPOS 可能讀不到他的班表，請跟 Claude 說', () => openPerson(d.id)));
-    if (['active', 'paused'].includes(d.status) && d.next_month === 'closed' && tpeDay() >= 20)
+    if (d.id === 'jun' && d.next_month === 'closed' && tpeDay() >= 20)
       todo.push(item('📅', 'a', `${nameOf(d)} 的 ${monthLabel(nextMonthKey())} 還沒開放`, 'isoPOS 排好班後，按開放客人才約得到', () => openPerson(d.id)));
   }
   for (const t of summarize(ov?.status).filter(t => !/空位|更新/.test(t))) todo.push(item('⚠️', 'w', `峻：${t}`, '', () => openPerson('jun')));
