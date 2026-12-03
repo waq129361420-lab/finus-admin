@@ -105,47 +105,64 @@ async function overview() {
   const ml = list => list.map(m => Number(m.slice(5)) + '月').join('、');
   const pend = Array.isArray(s?.months_pending) ? s.months_pending : [];
   const months = (Array.isArray(s?.months) && s.months.length ? ml(s.months) : '沒有') + (pend.length ? `（${ml(pend)}等班表）` : '');
+  // V164: one row per open designer (JUN from the status, others from their own lists); tap to open that list.
+  const open = (designers || []).filter(d => ['active', 'paused'].includes(d.status));
+  const counts = await Promise.all(open.map(async d => {
+    if (d.id === 'jun') return {d, held: s?.held_slots ?? 0, waiting: s?.waiting_for_jun ?? 0};
+    const q = '?designer=' + encodeURIComponent(d.id);
+    const [hl, wt] = await Promise.all([api('/holds' + q).catch(() => null), api('/waiting' + q).catch(() => null)]);
+    return {d, held: hl?.holds?.length ?? null, waiting: wt?.waiting?.length ?? null};
+  }));
+  const goTo = (id, screen) => { viewDesigner = id; go(screen); };
+  const tile = (n, label, onclick) => h('button', {class: 'tile' + (n ? ' warn' : ''), onclick}, h('span', {class: 'big'}, n ?? '—'), h('span', {class: 'muted small'}, label));
   show(
     card(null, h('p', {class: 'head ' + (issues.length ? 'warn' : 'ok')}, issues.length ? '需要注意' : '一切正常'),
       issues.map(t => h('p', {class: 'issue'}, '・' + t)),
       h('p', {class: 'muted small'}, '更新時間 ' + (when(s?.now) || '—'))),
+    ...counts.map(({d, held, waiting}) => card(null,
+      h('div', {class: 'row'}, h('div', {class: 'head'}, d.id === 'jun' ? '峻' : d.name),
+        h('span', {class: 'tag' + (d.status === 'active' ? '' : ' warn')}, d.status === 'active' ? '自動回覆開著' : '自動回覆關著')),
+      h('div', {class: 'tiles'}, tile(waiting, '位等回覆', () => goTo(d.id, 'waiting')), tile(held, '筆未確認保留', () => goTo(d.id, 'holds'))))),
     refreshCard(),
-    h('div', {class: 'grid'},
-      card('未確認保留', h('div', {class: 'big'}, s?.held_slots ?? 0), h('div', {class: 'muted small'}, '筆，會擋住時段')),
-      card('等峻回覆', h('div', {class: 'big'}, s?.waiting_for_jun ?? 0), h('div', {class: 'muted small'}, '位客人'))),
-    card('空位資料', rows([
+    card('空位資料（峻）', rows([
       ['最近更新', when(s?.snapshot_latest_any || s?.snapshot_newest) || '沒有資料'], ['有效到', when(s?.snapshot_expires) || '—'],
       ['可約天數', `${s?.open_cut_days ?? 0} 天`], ['開放月份', months]])),
     card('近 24 小時', rows([['LINE 互動', `${s?.line_events_24h ?? 0} 次`], ['預約連結', `${s?.links_24h ?? 0} 個`]])),
-    card('自動排程', rows([['自動清理', job(s, 'jun-retention-cleanup')], ['過期警報', s?.alert_sent_today ? '今天已通知你' : job(s, 'jun-snapshot-alert')],
-      ['自動回覆', STATUS[s?.designer_status] || '未知']])),
-    h('p', {class: 'muted small'}, `設計師 ${designers?.length ?? 0} 位。要改規則或開放月份，請直接跟 Claude 說。`)
+    card('自動排程', rows([['自動清理', job(s, 'jun-retention-cleanup')], ['過期警報', s?.alert_sent_today ? '今天已通知你' : job(s, 'jun-snapshot-alert')]])),
+    h('p', {class: 'muted small'}, `設計師 ${designers?.length ?? 0} 位。要改規則，請直接跟 Claude 說。`)
   );
 }
 
 const ONB = {invited: '已邀請・等登入', setup: '設定中', pending: '等你核准', active: '已開放', paused: '已暫停'};
 async function designers() {
   const [{designers: list}, onb] = await Promise.all([cache.overview || api('/overview'), api('/onboarding').catch(err => { if (err?.code === 401) throw err; return null; })]);
-  const others = onb?.designers || [];
+  const others = onb?.designers || [], byId = Object.fromEntries(others.map(o => [o.designer, o]));
+  const open = (list || []).filter(d => d.id === 'jun' || ['active', 'paused'].includes(d.status));
+  // V164: one card per designer. Open designers: the 自動回覆 switch on top, their setup and LINE details folded below.
   show(
-    ...(list || []).filter(d => d.id === 'jun' || !others.length || ['active', 'paused'].includes(d.status)).map(d => {
-      const on = d.status === 'active', can = d.status === 'active' || d.status === 'paused';
-      return card(null,
-        h('div', {class: 'row'},
-          h('div', null, h('div', {class: 'head'}, d.name || d.id), h('div', {class: 'muted small'}, `${d.store || ''}・${STATUS[d.status] || d.status}・${d.line_connected ? 'LINE 已連接' : 'LINE 未連接'}`)),
-          h('button', {class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-label': 'LINE 自動回覆', disabled: !can, onclick: () => confirmSwitch(d, on ? 'paused' : 'active')})),
-        h('p', {class: 'muted small'}, can ? (on ? '自動回覆開著：客人在 LINE 可以自己約。' : '自動回覆關著：LINE 官方帳號照常收訊息，但小幫手不回。') : ''));
-    }),
-    // V145 一條龍: everyone being onboarded, with the checklist the designer sees.
-    ...others.map(o => onboardingCard(o)),
+    ...open.map(d => switchCard(d, byId[d.id])),
+    ...others.filter(o => !open.some(d => d.id === o.designer)).map(o => onboardingCard(o)),
     onb ? inviteCard(onb.stores) : card('新增設計師', h('p', {class: 'muted small'}, '新增設計師功能還沒上線。'))
   );
 }
+function switchCard(d, o) {
+  const on = d.status === 'active', can = d.status === 'active' || d.status === 'paused';
+  return card(null,
+    h('div', {class: 'row'},
+      h('div', null, h('div', {class: 'head'}, d.id === 'jun' ? '峻' : (d.name || d.id)), h('div', {class: 'muted small'}, `${d.store || ''}・${STATUS[d.status] || d.status}・${d.line_connected ? 'LINE 已連接' : 'LINE 未連接'}`)),
+      h('button', {class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-label': 'LINE 自動回覆', disabled: !can, onclick: () => confirmSwitch(d, on ? 'paused' : 'active')})),
+    h('p', {class: 'muted small'}, can ? (on ? '自動回覆開著：客人在 LINE 可以自己約。' : '自動回覆關著：LINE 官方帳號照常收訊息，但小幫手不回。') : ''),
+    o ? h('details', {class: 'more'}, h('summary', null, '設定、LINE 和其他操作'), ...onboardingParts(o)) : null);
+}
 function onboardingCard(o) {
-  const items = [['基本資料與 isoPOS', o.profile], ['綁定 LINE', o.line_bound], ['Webhook 驗證', o.webhook], ['本人配對', o.tester], ['小幫手回覆', o.test_reply], ['班表載入', o.schedule]];
-  const act = (action, label, primary) => h('button', {class: 'btn' + (primary ? ' primary' : ''), onclick: () => confirmDecide(o, action, label)}, label);
   return card(null,
     h('div', {class: 'row'}, h('div', null, h('div', {class: 'head'}, o.name), h('div', {class: 'muted small'}, `${o.store || ''}・${ONB[o.status] || o.status}・${o.email || ''}`))),
+    ...onboardingParts(o));
+}
+function onboardingParts(o) {
+  const items = [['基本資料與 isoPOS', o.profile], ['綁定 LINE', o.line_bound], ['Webhook 驗證', o.webhook], ['本人配對', o.tester], ['小幫手回覆', o.test_reply], ['班表載入', o.schedule]];
+  const act = (action, label, primary) => h('button', {class: 'btn' + (primary ? ' primary' : ''), onclick: () => confirmDecide(o, action, label)}, label);
+  return [
     h('ul', {class: 'muted small'}, ...items.map(([t, ok]) => h('li', null, h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○'), ' ', t))),
     o.line_name ? h('p', {class: 'muted small'}, `LINE：${o.line_name} ${o.line_id || ''}`) : null,
     o.line_bound ? webhookBox(o) : null,
@@ -157,7 +174,7 @@ function onboardingCard(o) {
       ['invited', 'setup', 'pending'].includes(o.status) ? act('void', '作廢') : null,
       ['active', 'paused'].includes(o.status) ? act('disable', '停用（離職）') : null),
     // V146 店長代管: open their setup page directly, without their login.
-    h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: e => actAs(o, e.target)}, '進入他的後台（代管）')));
+    h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: e => actAs(o, e.target)}, '進入他的後台（代管）'))];
 }
 // V158 一鍵切換: where the designer's LINE messages go. Only the owner can switch; customers are affected at once.
 function webhookBox(o) {
@@ -549,12 +566,14 @@ function demo(path, init) {
   if (path.startsWith('/appearance')) { if (init?.method === 'POST') { jun.look = JSON.parse(init.body); return Promise.resolve({ok: true}); } return Promise.resolve(jun.look || {theme: 'greige', texts: {}, name: '峻'}); }
   if (path === '/offpeak/hours') { const b = JSON.parse(init.body); jun.offpeak.cut_hours = b.cutHours; jun.offpeak.perm_halves = b.permHalves; return Promise.resolve({ok: true}); }
   if (path === '/offpeak') { const b = JSON.parse(init.body); jun.offpeak[b.switch] = b.on; return Promise.resolve({ok: true}); }
-  if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook_state: {mode: null, previous_host: 'gpt-pilot.example.co'}, webhook: true, tester: true, test_reply: true, schedule: true}])});
+  if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'active', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook_state: {mode: 'assistant', previous_host: 'gpt-pilot.example.co'}, webhook: true, tester: true, test_reply: true, schedule: true}])});
   if (path === '/designers/webhook') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); o.webhook_state = {...(o.webhook_state || {}), mode: b.mode, previous_host: 'gpt-pilot.example.co'}; return Promise.resolve({ok: true, mode: b.mode, verified: true, statusCode: 200, useWebhook: true}); }
   if (path === '/designers/invite' || path === '/designers/reinvite') return Promise.resolve({ok: true, inviteUrl: location.origin + '/finus-admin/designer.html?invite=demo'});
   if (path === '/designers/decide') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); if (o) o.status = {approve: 'active', send_back: 'setup', void: 'left', disable: 'left'}[b.action]; window.demoOnb = window.demoOnb.filter(x => x.status !== 'left'); return Promise.resolve({ok: true}); }
   if (path === '/confirm-notify') { jun.confirm_notify = JSON.parse(init.body).on; return Promise.resolve({ok: true}); }
-  if (path === '/overview') return Promise.resolve({designers: [jun], status: {now: new Date().toISOString(), snapshot_newest: iso(0, 3), snapshot_expires: iso(1, 9),
+  cache.demoVj ||= {id: 'dvj', name: 'VJ', store: '民生店', status: 'active', line_connected: true, confirm_notify: true, designer_can_toggle: false, notify_month: {sent: 3, skipped: 0},
+    settings: {template: 'custom', template_values: {cutSlots: ['12:30', '13:30'], permColorSlots: ['12:00', '13:00'], sameDayCutoffMinutes: 30, cutMinutes: 60, permMinutes: 120}}};
+  if (path === '/overview') return Promise.resolve({designers: [jun, cache.demoVj], status: {now: new Date().toISOString(), snapshot_newest: iso(0, 3), snapshot_expires: iso(1, 9),
     past_daily_due: true, refreshed_today: true, stale_working_days: 0, open_cut_days: 22, months: [day(0).slice(0, 7)], held_slots: 3, waiting_for_jun: 2,
     line_events_24h: 41, links_24h: 6, designer_status: jun.status, alert_sent_today: false,
     jobs: {'jun-retention-cleanup': {status: 'succeeded', at: iso(0, -5)}, 'jun-snapshot-alert': {status: 'succeeded', at: iso(0, 5)}}}});

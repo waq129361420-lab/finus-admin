@@ -46,3 +46,10 @@ label.f input,label.f select{font:inherit;font-weight:400;border:1px solid var(-
 .offpeak-hours .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .offpeak-hours .slot{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-variant-numeric:tabular-nums;background:var(--surface)}
 .offpeak-hours .slot input{width:18px;height:18px;accent-color:var(--mocha)}
+
+/* V164 overview tiles and folded designer details */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.tile{font:inherit;display:grid;gap:2px;text-align:left;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:12px;padding:10px 12px;cursor:pointer}
+.tile.warn .big{color:var(--warn)}
+details.more{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+details.more summary{cursor:pointer;color:var(--mocha);font-size:14px;font-weight:700}
