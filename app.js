@@ -83,7 +83,7 @@ async function api(path, init = {}) {
 // ---------- screens ----------
 // V160 立即更新: re-read today and tomorrow from isoPOS now (also runs by itself every 5 minutes, 08:00-22:00).
 function refreshCard() {
-  const msg = h('p', {class: 'muted small'}, '今天和明天每 5 分鐘自動從 isoPOS 更新一次（早上 8 點到晚上 10 點）。剛在 isoPOS 改了預約，可以按一下馬上更新。');
+  const msg = h('p', {class: 'muted small'}, '今天和明天每 10 分鐘自動從 isoPOS 更新一次（早上 8 點到晚上 10 點）。剛在 isoPOS 改了預約，可以按一下馬上更新。');
   const last = h('p', {class: 'muted small'});
   (DEMO ? Promise.resolve({last_ok_at: new Date().toISOString()}) : api('/refresh-status')).then(r => { last.textContent = r?.last_ok_at ? '上次更新 ' + when(r.last_ok_at) : ''; }).catch(() => {});
   return card('從 isoPOS 更新', msg, last, h('button', {class: 'btn primary', onclick: async e => {

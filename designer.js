@@ -54,7 +54,7 @@ async function render() {
   whoEl.textContent = me.name + '・' + (me.store || '');
   const st = {setup: '設定中', pending: '等峻核准', active: '已開放'}[me.status] || me.status;
   // V160 立即更新: re-read my today and tomorrow from isoPOS now.
-  const msgR = h('p', {class: 'muted small'}, '今天和明天每 5 分鐘會自動從 isoPOS 更新。剛在 isoPOS 改了預約、班表，可以按一下馬上更新。');
+  const msgR = h('p', {class: 'muted small'}, '今天和明天每 10 分鐘會自動從 isoPOS 更新。剛在 isoPOS 改了預約、班表，可以按一下馬上更新。');
   const refreshCard = card('從 isoPOS 更新', msgR, h('button', {class: 'btn', onclick: async e => {
     e.target.disabled = true; msgR.textContent = '更新中…';
     try { await api('/me/refresh', {method: 'POST', body: '{}'}); msgR.textContent = '✓ 已更新今天和明天。'; }
