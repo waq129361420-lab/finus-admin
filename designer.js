@@ -42,6 +42,7 @@ function login(message) {
 }
 const DEV_URL = 'https://developers.line.biz/console/', OA_URL = 'https://manager.line.biz/';
 const link = u => h('a', {href: u, target: '_blank', rel: 'noopener', style: {wordBreak: 'break-all'}}, u);
+const agoText = v => { const m = Math.max(0, Math.round((Date.now() - Date.parse(v)) / 60000)); return !Number.isFinite(m) ? '' : m < 60 ? `${m} 分鐘` : m < 1440 ? `${Math.floor(m / 60)} 小時` : `${Math.floor(m / 1440)} 天`; };
 const mark = ok => h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○');
 function grid(name, chosen, onlyHours) {
   return h('div', {class: 'grid3'}, ...HOURS.filter(t => !onlyHours || t.endsWith(':00')).map(t => h('label', {class: 'slot'}, h('input', {type: 'checkbox', name, value: t, checked: chosen.includes(t)}), t)));
@@ -49,10 +50,10 @@ function grid(name, chosen, onlyHours) {
 let poll = null, pairing = null;
 async function render() {
   clearTimeout(poll);
-  let data; try { data = await api('/me'); data.months = (await api('/me/months').catch(() => null))?.months; } catch (e) { if (e.code !== 401) main.replaceChildren(card('暫時讀不到', h('p', null, '稍後再試。'))); return; }
+  let data; try { data = await api('/me'); data.months = (await api('/me/months').catch(() => null))?.months; if (['active', 'paused'].includes(data.me?.status)) data.waiting = (await api('/me/waiting').catch(() => null))?.waiting; } catch (e) { if (e.code !== 401) main.replaceChildren(card('暫時讀不到', h('p', null, '稍後再試。'))); return; }
   const me = data.me, steps = [];
   whoEl.textContent = me.name + '・' + (me.store || '');
-  const st = {setup: '設定中', pending: '等峻核准', active: '已開放'}[me.status] || me.status;
+  const st = {setup: '設定中', pending: '等峻核准', active: '已開放', paused: '自動回覆暫停中'}[me.status] || me.status;
   // V160 立即更新: re-read my today and tomorrow from isoPOS now.
   const msgR = h('p', {class: 'muted small'}, '今天和明天每 10 分鐘會自動從 isoPOS 更新。剛在 isoPOS 改了預約、班表，可以按一下馬上更新。');
   const refreshCard = card('從 isoPOS 更新', msgR, h('button', {class: 'btn', onclick: async e => {
@@ -154,6 +155,21 @@ async function render() {
     me.status === 'setup' ? h('button', {class: 'btn primary', disabled: !ready, onclick: async e => { e.target.disabled = true;
       try { await api('/me/submit', {method: 'POST', body: '{}'}); render(); } catch (err) { msg4.textContent = REASON[err.reason] || '送出失敗'; e.target.disabled = false; } }}, ready ? '送出給峻核准' : '完成上面所有項目後才能送出')
       : h('p', null, me.status === 'pending' ? '已送出，等峻核准。核准後客人就能在你的官方帳號預約。' : '已開放！'), msg4));
+  // V166: once open, the designer handles their own customers and can pause today (JUN is not involved).
+  if (['active', 'paused'].includes(me.status)) {
+    const wl = data.waiting || [], msgW = h('p', {class: 'warn'});
+    steps.unshift(card(`等你回覆 ${wl.length} 位`,
+      wl.length ? h('p', {class: 'muted small'}, '在 LINE 回完客人後按「已回覆」，小幫手就會繼續幫你回覆這位客人。客人等超過 1 小時，小幫手會用 LINE 提醒你一次。') : h('p', {class: 'ok'}, '✓ 沒有客人在等'),
+      ...wl.map(w => h('div', {class: 'item'}, h('div', null, h('strong', null, w.name), h('div', {class: 'muted small'}, '等了 ' + agoText(w.since))),
+        h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true;
+          try { await api('/me/waiting/resolve', {method: 'POST', body: JSON.stringify({ref: w.ref})}); render(); }
+          catch (err) { msgW.textContent = err.code === 409 ? '這位客人剛剛又有新動作，已重新整理' : '沒有完成，稍後再試'; render(); } }}, '已回覆'))), msgW));
+    const paused = me.status === 'paused', msgP = h('p', {class: 'warn'});
+    steps.unshift(card('自動回覆', h('p', {class: 'small'}, h('strong', null, paused ? '今天暫停中：客人傳訊息小幫手不會回，要你自己回。明天早上 8 點自動恢復。' : '開著：客人在 LINE 可以自己約。')),
+      h('button', {class: 'btn', onclick: async e => { e.target.disabled = true;
+        try { await api('/me/pause', {method: 'POST', body: JSON.stringify({on: !paused})}); render(); }
+        catch (err) { msgP.textContent = err.reason === 'not_paused_today' ? '這是峻幫你關的，要打開請找峻。' : '沒有完成，稍後再試'; e.target.disabled = false; } }}, paused ? '恢復自動回覆' : '今天暫停'), msgP));
+  }
   // V165: the designer opens their own next month after filling in isoPOS (manual; JUN can also open it).
   if (me.profile && Array.isArray(data.months)) {
     const ML = m => Number(m.slice(5, 7)) + '月', ST = {open: '已開放', approved: '已開放・載入中', closed: '還沒開放'}, msgMo = h('p', {class: 'warn'});
@@ -169,7 +185,7 @@ async function render() {
   // Refresh the checklist every 8 s, but never while someone is typing or has unsaved 配色與文字 changes.
   const busy = () => (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) || !!document.querySelector('.appearance[data-dirty]');
   const tick = () => { poll = busy() ? setTimeout(tick, 8000) : (render(), null); };
-  if (me.status !== 'active') poll = setTimeout(tick, 8000);
+  poll = setTimeout(tick, ['active', 'paused'].includes(me.status) ? 60000 : 8000); // V166: open designers refresh every minute (their waiting list)
 }
 async function signIn(credential) {
   try { const s = await fetch(CFG.API_BASE + '/designer/google', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({credential})});
