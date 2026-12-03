@@ -12,7 +12,7 @@ const store = {get: () => { try { return sessionStorage.getItem('finus_designer_
 const MINUTES = []; for (let m = 30; m <= 300; m += 30) MINUTES.push(m); // V155 服務時間 choices (same as isoPOS)
 const HOURS = []; for (let m = 12 * 60; m <= 20 * 60 + 30; m += 30) HOURS.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + (m % 60 ? '30' : '00'));
 const REASON = {employee_taken: '這個 isoPOS 名字已經有人用了', unknown_employee: '請從清單選 isoPOS 名字', invalid_slots: '時段格式不對（燙染只能整點）', invalid_name: '稱呼請填 1～12 個字',
-  not_editable: '已核准開放，要修改請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
+  not_editable: '現在不能修改，請找峻', employee_locked: '已開放後 isoPOS 名字不能改，請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
   token_rejected: 'LINE 不接受這組 access token，請重新發行後再貼', line_unreachable: '暫時連不到 LINE，稍後再試', bot_in_use: '這個 LINE 官方帳號已經綁在別人身上',
   checklist_incomplete: '還有項目沒完成', invalid_minutes: '服務時間請選 30～300 分鐘', not_allowed: '峻還沒允許你自己開關，需要時請找峻', not_invited: '這個 Gmail 沒有被邀請，請找峻確認', invite_expired: '邀請已過期，請峻重新寄一次', disabled: '這個帳號已停用'};
 // V146 店長代管: the owner opened this page from the owner backend (no designer login). Short session (1 hour).
@@ -68,24 +68,25 @@ async function render() {
   const acting = data.actingAsOwner === true;
   if (acting) steps.unshift(h('div', {class: 'demo'}, `店長代管中：你正在直接修改 ${me.name} 的設定（不用他登入）。進入紀錄會留在系統裡，1 小時後自動結束。`,
     ' ', h('button', {class: 'btn', onclick: () => { try { backToOwner(); } catch {} }}, '結束代管，回店長後台')));
-  const editable = ['setup', 'pending'].includes(me.status) || (acting && ['active', 'paused'].includes(me.status));
+  // V167: designers change their own 時段 at any time (also after approval); the isoPOS name is locked once open (owner via 代管).
+  const editable = ['setup', 'pending', 'active', 'paused'].includes(me.status), lockEmployee = ['active', 'paused'].includes(me.status) && !acting;
   // 1. 基本資料 + 時段
   const msg1 = h('p', {class: 'warn'});
   const nameI = h('input', {type: 'text', value: me.name || '', maxlength: 12});
   const staff = (data.staff || []).filter(s => !s.taken);
-  const sel = h('select', null, h('option', {value: ''}, '請選擇'), ...staff.map(s => h('option', {value: s.id, selected: s.id === me.employee}, s.name)));
+  const sel = h('select', {disabled: lockEmployee}, h('option', {value: ''}, '請選擇'), ...staff.map(s => h('option', {value: s.id, selected: s.id === me.employee}, s.name)));
   const cut = me.slots?.cutSlots || [], perm = me.slots?.permColorSlots || [];
-  steps.push(card('1 基本資料與時段',
+  steps.push(card(['active', 'paused'].includes(me.status) ? '基本資料與時段' : '1 基本資料與時段',
     h('label', {class: 'f'}, '稱呼（客人看到的名字）', nameI),
-    h('label', {class: 'f'}, '你在 isoPOS 的名字', sel, h('span', {class: 'hint'}, '名單每小時從 isoPOS 更新；找不到自己請找峻。')),
+    h('label', {class: 'f'}, '你在 isoPOS 的名字', sel, h('span', {class: 'hint'}, lockEmployee ? '已開放後不能改；要改請找峻。' : '名單每小時從 isoPOS 更新；找不到自己請找峻。')),
     h('p', {class: 'muted small'}, '上班時間 12:00～20:30。'),
     h('div', {class: 'f'}, '洗剪可約時段', grid('cut', cut)), h('div', {class: 'f'}, '燙染可約時段（整點）', grid('perm', perm, true)),
     msg1, editable ? h('button', {class: 'btn primary', onclick: async e => {
       e.target.disabled = true; msg1.textContent = '';
       const pick = n => [...document.querySelectorAll(`input[name=${n}]:checked`)].map(x => x.value);
-      try { await api('/me/profile', {method: 'POST', body: JSON.stringify({displayName: nameI.value, employee: Number(sel.value) || null, cut: pick('cut'), perm: pick('perm')})}); render(); }
-      catch (err) { msg1.textContent = REASON[err.reason] || '儲存失敗'; e.target.disabled = false; }
-    }}, '儲存') : h('p', {class: 'muted small'}, '已開放；要修改請找峻。')));
+      try { await api('/me/profile', {method: 'POST', body: JSON.stringify({displayName: nameI.value, employee: Number(sel.value) || null, cut: pick('cut'), perm: pick('perm')})}); msg1.className = 'ok'; msg1.textContent = '✓ 已儲存，幾分鐘內客人就會看到新的時段。'; setTimeout(render, 1500); }
+      catch (err) { msg1.className = 'warn'; msg1.textContent = REASON[err.reason] || '儲存失敗'; e.target.disabled = false; }
+    }}, '儲存') : null));
   // V155 服務時間: own 洗剪 / 燙染 length, any time (also after approval). Starts that would not fit are not offered.
   const msgM = h('p', {class: 'warn'});
   const minSel = (cur, def) => h('select', null, ...MINUTES.map(m => h('option', {value: m, selected: m === (Number.isInteger(cur) ? cur : def)}, `${m} 分鐘`)));
