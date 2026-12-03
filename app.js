@@ -63,7 +63,7 @@ function summarize(s) {
   const issues = [], now = Date.now(), expires = Date.parse(s?.snapshot_expires || '');
   if (!s || !s.snapshot_newest) issues.push('目前沒有空位資料');
   else if (!Number.isFinite(expires) || expires <= now) issues.push('空位資料已過期，客人看不到可約時段');
-  else if (s.past_daily_due && !s.refreshed_today) issues.push(s.stale_working_days > 0 ? `今天有 ${s.stale_working_days} 個上班日的空位沒更新` : '今天 11:30 的空位更新還沒跑');
+  else if (s.past_daily_due && !s.refreshed_today) issues.push(s.stale_working_days > 0 ? `今天有 ${s.stale_working_days} 個上班日的空位沒更新` : '今天還沒從 isoPOS 更新空位');
   if (s && s.designer_status !== 'active') issues.push('LINE 自動回覆目前是關閉的');
   for (const [name, label] of [['jun-retention-cleanup', '自動清理'], ['jun-snapshot-alert', '過期警報']])
     if (s?.jobs?.[name]?.status === 'failed') issues.push(`${label}上次執行失敗`);
@@ -114,7 +114,7 @@ async function overview() {
       card('未確認保留', h('div', {class: 'big'}, s?.held_slots ?? 0), h('div', {class: 'muted small'}, '筆，會擋住時段')),
       card('等峻回覆', h('div', {class: 'big'}, s?.waiting_for_jun ?? 0), h('div', {class: 'muted small'}, '位客人'))),
     card('空位資料', rows([
-      ['最舊空位', when(s?.snapshot_newest) || '沒有資料'], ['有效到', when(s?.snapshot_expires) || '—'],
+      ['最近更新', when(s?.snapshot_latest_any || s?.snapshot_newest) || '沒有資料'], ['有效到', when(s?.snapshot_expires) || '—'],
       ['可約天數', `${s?.open_cut_days ?? 0} 天`], ['開放月份', months]])),
     card('近 24 小時', rows([['LINE 互動', `${s?.line_events_24h ?? 0} 次`], ['預約連結', `${s?.links_24h ?? 0} 個`]])),
     card('自動排程', rows([['自動清理', job(s, 'jun-retention-cleanup')], ['過期警報', s?.alert_sent_today ? '今天已通知你' : job(s, 'jun-snapshot-alert')],
@@ -153,7 +153,7 @@ function onboardingCard(o) {
       o.status === 'pending' ? act('approve', '核准開放', true) : null,
       o.status === 'pending' ? act('send_back', '退回修改') : null,
       ['invited', 'setup'].includes(o.status) ? h('button', {class: 'btn', onclick: async e => { e.target.disabled = true;
-        try { const r = await api('/designers/reinvite', {method: 'POST', body: JSON.stringify({designer: o.designer})}); showInvite(o.name, r.inviteUrl); } catch (err) { fail(err); } }}, '重新產生邀請') : null,
+        try { const r = await api('/designers/reinvite', {method: 'POST', body: JSON.stringify({designer: o.designer})}); showInvite(o.name, r.inviteUrl); } catch (err) { e.target.disabled = false; oops(err); } }}, '重新產生邀請') : null,
       ['invited', 'setup', 'pending'].includes(o.status) ? act('void', '作廢') : null,
       ['active', 'paused'].includes(o.status) ? act('disable', '停用（離職）') : null),
     // V146 店長代管: open their setup page directly, without their login.
@@ -168,7 +168,9 @@ function webhookBox(o) {
     w.previous_host ? h('p', {class: 'muted small'}, `原本的設定已記下：${w.previous_host}`) : null,
     h('div', {class: 'actions'},
       !onUs ? h('button', {class: 'btn primary', onclick: () => confirmWebhook(o, 'assistant')}, '切換到小幫手') : null,
-      onUs && w.previous_host ? h('button', {class: 'btn', onclick: () => confirmWebhook(o, 'previous')}, '退回原本設定') : null));
+      onUs && w.previous_host && !['active', 'paused'].includes(o.status) ? h('button', {class: 'btn', onclick: () => confirmWebhook(o, 'previous')}, '退回原本設定') : null),
+    // V163: once open, going back would send customers to the old system (GPT's pilot is paused), so it is not offered here.
+    onUs && ['active', 'paused'].includes(o.status) ? h('p', {class: 'muted small'}, '已開放：要退回原本設定，請先跟 Claude 確認原本的系統還在運作。') : null);
 }
 const WEBHOOK_REASON = {not_bound: '還沒綁定 LINE 金鑰', no_previous: '沒有記下原本的設定，無法退回', token_rejected: 'LINE 不接受這組金鑰，請重新綁定', line_unreachable: '暫時連不到 LINE，稍後再試', line_error: 'LINE 回傳錯誤，稍後再試'};
 function confirmWebhook(o, mode) {
@@ -196,7 +198,7 @@ async function actAs(o, btn) {
     const r = await api('/designers/act-as', {method: 'POST', body: JSON.stringify({designer: o.designer})});
     try { sessionStorage.setItem('finus_designer_token', r.token); sessionStorage.setItem('finus_designer_owner', '1'); } catch {}
     location.href = 'designer.html';
-  } catch (err) { btn.disabled = false; fail(err); }
+  } catch (err) { btn.disabled = false; oops(err); }
 }
 function inviteCard(stores) {
   const name = h('input', {type: 'text', maxlength: 12, placeholder: '例如：VJ'}), email = h('input', {type: 'text', inputmode: 'email', placeholder: '設計師的 Gmail'});
@@ -233,7 +235,7 @@ function confirmDecide(o, action, label) {
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
         h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true;
           try { await api('/designers/decide', {method: 'POST', body: JSON.stringify({designer: o.designer, action})}); cache = {}; close(); go('designers'); }
-          catch (err) { close(); fail(err); } }}, label))));
+          catch (err) { close(); oops(err); } }}, label))));
   document.body.append(box);
 }
 
@@ -246,7 +248,7 @@ function confirmSwitch(d, status) {
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
           try { await api('/designer-status', {method: 'POST', body: JSON.stringify({designer: d.id, status})}); cache = {}; close(); go('designers'); }
-          catch (err) { close(); fail(err); }
+          catch (err) { close(); oops(err); }
         }}, '確定'))));
   document.body.append(box);
 }
@@ -257,7 +259,7 @@ async function holds() {
   if (!list?.length) return show(...(tabs ? [tabs] : []), card('未確認保留', h('p', {class: 'muted'}, '目前沒有。')));
   const byDay = {};
   for (const x of list) (byDay[x.day] ||= []).push(x);
-  show(...(tabs ? [tabs] : []), card(`未確認保留 ${list.length} 筆`, h('p', {class: 'muted small'}, '客人在 LINE 選了時段、你還沒在 isoPOS 確認。這些時段會一直被擋住，系統不會自動放掉。請在 isoPOS 確認或取消。'),
+  show(...(tabs ? [tabs] : []), card(`未確認保留 ${list.length} 筆`, h('p', {class: 'muted small'}, '客人在 LINE 選了時段，還沒在 isoPOS 完成預約。客人完成預約後會自動變成已確認；連結過期、isoPOS 也沒有這筆預約時，系統會自動放掉。'),
     ...Object.entries(byDay).flatMap(([day, items]) => [h('div', {class: 'day'}, dayLabel(day)),
       ...items.map(x => h('div', {class: 'item'},
         h('div', null, h('div', null, h('strong', null, hhmm(x.time)), ' ', x.name || ''),
@@ -269,7 +271,7 @@ async function waiting() {
   const tabs = await designerTabs('waiting');
   const {waiting: list} = await api('/waiting' + dq());
   show(...(tabs ? [tabs] : []), card(`等${whoName()}回覆 ${list?.length ?? 0} 位`,
-    h('p', {class: 'muted small'}, '客人選了「等峻回覆」後，小幫手不會回他。你在 LINE 回完、事情處理好了，按「已回覆」，小幫手就會恢復回覆這位客人。'),
+    h('p', {class: 'muted small'}, `客人選了「等${whoName()}回覆」後，小幫手不會回他。在 LINE 回完、事情處理好了，按「已回覆」，小幫手就會恢復回覆這位客人。`),
     ...(list?.filter(w => w.ref).length > 1 ? [h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => confirmResolveAll(list.filter(w => w.ref))}, `全部已回覆（${list.filter(w => w.ref).length} 位）`))] : []),
     ...(list?.length ? list.map(w => h('div', {class: 'item'},
       h('div', null, h('div', null, w.name), h('div', {class: 'muted small'}, '已等 ' + ago(w.since))),
@@ -289,7 +291,7 @@ function confirmResolveAll(items) {
             const r = await api('/waiting/resolve-all' + dq(), {method: 'POST', body: JSON.stringify({refs: items.map(w => w.ref)})});
             close(); await go('waiting');
             if (r?.changed > 0) main.prepend(h('div', {class: 'demo'}, `已處理 ${r.resolved} 位；有 ${r.changed} 位剛剛又按了「等峻回覆」，留在清單上。`));
-          } catch (err) { close(); fail(err); }
+          } catch (err) { close(); oops(err); }
         }}, '全部已回覆'))));
   document.body.append(box);
 }
@@ -307,7 +309,7 @@ function confirmResolve(w) {
           catch (err) {
             close();
             if (err?.code === 409) { await go('waiting'); main.prepend(h('div', {class: 'demo'}, '這位客人剛剛又有新動作，清單已更新，請再看一次。')); }
-            else fail(err);
+            else oops(err);
           }
         }}, '已回覆'))));
   document.body.append(box);
@@ -316,7 +318,7 @@ function confirmResolve(w) {
 const MONTH = {open: '開放中', approved: '已核准・等班表', closed: '未開放'};
 function monthsCard(months) {
   return card('開放月份',
-    h('p', {class: 'muted small'}, '按「開放」先記下你的核准；GPT 從 isoPOS 載入那個月的班表後，客人才看得到。'),
+    h('p', {class: 'muted small'}, '按「開放」記下你的核准；系統會自動從 isoPOS 載入那個月的班表，載入後客人就看得到。'),
     ...(months || []).map(m => h('div', {class: 'item'},
       h('div', null, h('strong', null, Number(m.month.slice(5)) + '月'), h('div', {class: 'muted small'}, m.month.slice(0, 4) + ' 年')),
       h('div', {class: 'row'},
@@ -331,20 +333,20 @@ function confirmMonth(m, action) {
     card(action === 'approve' ? `開放 ${label}？` : `取消 ${label} 的核准？`,
       ...(action === 'approve' ? [
         h('p', null, `請先確認 ${label} 的班表已經在 isoPOS 排好。`),
-        h('p', {class: 'muted small'}, `按下後會記下你的核准。接著請 GPT 載入 ${label} 班表，載入完成後客人才會看到 ${label}。`)]
+        h('p', {class: 'muted small'}, `按下後會記下你的核准。系統會在下一次整點更新時從 isoPOS 載入 ${label} 班表，載入完成後客人就會看到 ${label}。`)]
        : [h('p', null, `班表還沒載入，取消後 ${label} 回到未開放。`)]),
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
           try { await api('/months/' + action, {method: 'POST', body: JSON.stringify({month: m.month})}); close(); delete cache.overview; go('settings'); }
-          catch (err) { close(); if (err?.code === 409) { await go('settings'); main.prepend(h('div', {class: 'demo'}, '狀態剛剛有變動，已重新整理。')); } else fail(err); }
+          catch (err) { close(); if (err?.code === 409) { await go('settings'); main.prepend(h('div', {class: 'demo'}, '狀態剛剛有變動，已重新整理。')); } else oops(err); }
         }}, action === 'approve' ? '開放' : '取消核准'))));
   document.body.append(box);
 }
 
 // V142 預約完成通知: one switch per designer. Pushes use the designer's paid LINE message quota.
 const NOTIFY_HELP = [
-  '打開：客人在 isoPOS 送出預約、系統每小時核對到之後（10:07～22:07），自動傳一則「預約完成囉！」給客人，裡面有日期、時間、服務和提醒。',
+  '打開：客人在 isoPOS 送出預約後，系統大約 30 秒內核對到，就自動傳一則「預約完成囉！」給客人，裡面有日期、時間、服務和提醒。',
   '關閉：不會自動傳，請你自己在 LINE 回覆客人「約好囉」。',
   '每則通知會用掉 1 則 LINE 官方帳號的主動訊息（付費方案的則數）。沒有付費方案、或則數不夠的，建議關閉。',
   '則數快用完時，系統會自動停發、改回手動回覆，不會多收費。同一筆預約只會通知一次。',
@@ -366,7 +368,7 @@ function notifyCard(d) {
 function setCanToggle(d, allowed) {
   const msg = allowed ? `允許 ${d.name} 自己打開或關閉預約完成通知？` : `收回後她就不能自己改，而且會一起把通知關掉。收回 ${d.name} 的權限？`;
   if (!confirm(msg)) return;
-  api('/designers/can-toggle', {method: 'POST', body: JSON.stringify({designer: d.id, allowed})}).then(() => { delete cache.overview; go('settings'); }).catch(fail);
+  api('/designers/can-toggle', {method: 'POST', body: JSON.stringify({designer: d.id, allowed})}).then(() => { delete cache.overview; go('settings'); }).catch(oops);
 }
 function confirmNotify(d, on) {
   const close = () => box.remove();
@@ -378,7 +380,7 @@ function confirmNotify(d, on) {
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
           try { await api('/confirm-notify', {method: 'POST', body: JSON.stringify({designer: d.id, on})}); close(); delete cache.overview; go('settings'); }
-          catch (err) { close(); fail(err); }
+          catch (err) { close(); oops(err); }
         }}, on ? '打開' : '關閉'))));
   document.body.append(box);
 }
@@ -433,7 +435,7 @@ function confirmOffpeak(d, key, on) {
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
           try { await api('/offpeak', {method: 'POST', body: JSON.stringify({designer: d.id, switch: key, on})}); close(); delete cache.overview; go('settings'); }
-          catch (err) { close(); fail(err); }
+          catch (err) { close(); oops(err); }
         }}, on ? '打開' : '關閉'))));
   document.body.append(box);
 }
@@ -476,6 +478,13 @@ async function settings() {
 }
 
 const SCREENS = {overview, designers, holds, waiting, settings};
+// V163: a failed action keeps the page and shows a note on top (a failed screen load still uses fail()).
+function oops(err) {
+  if (err?.code === 401) return login();
+  const note = h('div', {class: 'demo warn-note'}, err?.code === 403 ? '這個 LINE 帳號沒有後台權限。' : '剛剛的動作沒有完成，請稍後再試一次。如果一直不行，截圖給 Claude。', ' ',
+    h('button', {class: 'btn', onclick: () => note.remove()}, '知道了'));
+  main.prepend(note); window.scrollTo({top: 0, behavior: 'smooth'});
+}
 function fail(err) {
   if (err?.code === 401) return login();
   show(card('暫時讀不到', h('p', null, err?.code === 403 ? '這個 LINE 帳號沒有後台權限。' : '系統暫時讀不到資料，稍後再試。'),
