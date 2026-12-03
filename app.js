@@ -11,17 +11,10 @@ const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const JOB = {succeeded: '正常', failed: '失敗', running: '執行中'};
 const STATUS = {active: '使用中', paused: '已暫停', left: '已停用', draft: '設定中'};
 const LINK = {active: '連結有效', expired: '連結過期', issuing: '連結產生中', none: '還沒發連結'};
-let token = null, current = 'overview', cache = {};
+let token = null, current = 'home', cache = {};
 // V144: holds and waiting can be viewed per designer; tabs show when more than one designer is active or paused.
 let viewDesigner = 'jun';
 const dq = () => viewDesigner === 'jun' ? '' : '?designer=' + encodeURIComponent(viewDesigner);
-async function designerTabs(screen) {
-  const {designers: list} = cache.overview ||= await api('/overview');
-  const shown = (list || []).filter(d => ['active', 'paused'].includes(d.status));
-  if (shown.length < 2) return null;
-  return h('div', {class: 'row', style: {gap: '6px', marginBottom: '8px'}}, ...shown.map(d => h('button', {class: 'btn' + (d.id === viewDesigner ? ' primary' : ''),
-    onclick: () => { viewDesigner = d.id; go(screen); }}, d.id === 'jun' ? '峻' : d.name)));
-}
 const whoName = () => viewDesigner === 'jun' ? '峻' : ((cache.overview?.designers || []).find(d => d.id === viewDesigner)?.name || viewDesigner);
 
 function h(tag, attrs, ...kids) {
@@ -33,7 +26,7 @@ function h(tag, attrs, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
   return el;
 }
-const show = (...nodes) => { main.replaceChildren(...(DEMO ? [h('div', {class: 'demo'}, '示範模式：以下是假資料，不是正式資料。')] : []), ...nodes); };
+const show = (...nodes) => { main.replaceChildren(...(DEMO ? [h('div', {class: 'demo'}, '示範模式：以下是假資料，不是正式資料。')] : []), ...nodes.filter(n => n != null && n !== false)); };
 const card = (title, ...kids) => h('section', {class: 'card'}, title ? h('h2', null, title) : null, ...kids);
 const rows = list => h('dl', {class: 'rows'}, list.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
 // The session token is kept on this phone so JUN stays signed in; when it ends, login() renews it silently.
@@ -81,71 +74,16 @@ async function api(path, init = {}) {
 }
 
 // ---------- screens ----------
-// V160 立即更新: re-read today and tomorrow from isoPOS now (also runs by itself every 5 minutes, 08:00-22:00).
-function refreshCard() {
-  const msg = h('p', {class: 'muted small'}, '今天和明天每 10 分鐘自動從 isoPOS 更新一次（早上 8 點到晚上 10 點）。剛在 isoPOS 改了預約，可以按一下馬上更新。');
-  const last = h('p', {class: 'muted small'});
-  (DEMO ? Promise.resolve({last_ok_at: new Date().toISOString()}) : api('/refresh-status')).then(r => { last.textContent = r?.last_ok_at ? '上次更新 ' + when(r.last_ok_at) : ''; }).catch(() => {});
-  return card('從 isoPOS 更新', msg, last, h('button', {class: 'btn primary', onclick: async e => {
-    e.target.disabled = true; msg.textContent = '更新中…';
-    try {
-      const r = DEMO ? {ok: true} : await api('/refresh-now', {method: 'POST', body: '{}'});
-      msg.textContent = r.ok ? '✓ 已更新今天和明天，客人現在看到的就是最新的空位。' : '更新失敗，稍後再試';
-      last.textContent = '上次更新 ' + when(new Date().toISOString());
-    } catch (err) {
-      const b = err?.body || {};
-      msg.textContent = b.reason === 'too_soon' ? `剛剛才更新過，${b.retryAfter || 30} 秒後可以再按。` : '更新失敗，稍後再試';
-    }
-    setTimeout(() => { e.target.disabled = false; }, 5000);
-  }}, '立即更新'));
-}
-async function overview() {
-  const {status: s, designers} = cache.overview = await api('/overview');
-  const issues = summarize(s);
-  const ml = list => list.map(m => Number(m.slice(5)) + '月').join('、');
-  const pend = Array.isArray(s?.months_pending) ? s.months_pending : [];
-  const months = (Array.isArray(s?.months) && s.months.length ? ml(s.months) : '沒有') + (pend.length ? `（${ml(pend)}等班表）` : '');
-  show(
-    card(null, h('p', {class: 'head ' + (issues.length ? 'warn' : 'ok')}, issues.length ? '需要注意' : '一切正常'),
-      issues.map(t => h('p', {class: 'issue'}, '・' + t)),
-      h('p', {class: 'muted small'}, '更新時間 ' + (when(s?.now) || '—'))),
-    refreshCard(),
-    h('div', {class: 'grid'},
-      card('未確認保留', h('div', {class: 'big'}, s?.held_slots ?? 0), h('div', {class: 'muted small'}, '筆，會擋住時段')),
-      card('等峻回覆', h('div', {class: 'big'}, s?.waiting_for_jun ?? 0), h('div', {class: 'muted small'}, '位客人'))),
-    card('空位資料', rows([
-      ['最近更新', when(s?.snapshot_latest_any || s?.snapshot_newest) || '沒有資料'], ['有效到', when(s?.snapshot_expires) || '—'],
-      ['可約天數', `${s?.open_cut_days ?? 0} 天`], ['開放月份', months]])),
-    card('近 24 小時', rows([['LINE 互動', `${s?.line_events_24h ?? 0} 次`], ['預約連結', `${s?.links_24h ?? 0} 個`]])),
-    card('自動排程', rows([['自動清理', job(s, 'jun-retention-cleanup')], ['過期警報', s?.alert_sent_today ? '今天已通知你' : job(s, 'jun-snapshot-alert')],
-      ['自動回覆', STATUS[s?.designer_status] || '未知']])),
-    h('p', {class: 'muted small'}, `設計師 ${designers?.length ?? 0} 位。要改規則或開放月份，請直接跟 Claude 說。`)
-  );
-}
-
 const ONB = {invited: '已邀請・等登入', setup: '設定中', pending: '等你核准', active: '已開放', paused: '已暫停'};
-async function designers() {
-  const [{designers: list}, onb] = await Promise.all([cache.overview || api('/overview'), api('/onboarding').catch(err => { if (err?.code === 401) throw err; return null; })]);
-  const others = onb?.designers || [];
-  show(
-    ...(list || []).filter(d => d.id === 'jun' || !others.length || ['active', 'paused'].includes(d.status)).map(d => {
-      const on = d.status === 'active', can = d.status === 'active' || d.status === 'paused';
-      return card(null,
-        h('div', {class: 'row'},
-          h('div', null, h('div', {class: 'head'}, d.name || d.id), h('div', {class: 'muted small'}, `${d.store || ''}・${STATUS[d.status] || d.status}・${d.line_connected ? 'LINE 已連接' : 'LINE 未連接'}`)),
-          h('button', {class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-label': 'LINE 自動回覆', disabled: !can, onclick: () => confirmSwitch(d, on ? 'paused' : 'active')})),
-        h('p', {class: 'muted small'}, can ? (on ? '自動回覆開著：客人在 LINE 可以自己約。' : '自動回覆關著：LINE 官方帳號照常收訊息，但小幫手不回。') : ''));
-    }),
-    // V145 一條龍: everyone being onboarded, with the checklist the designer sees.
-    ...others.map(o => onboardingCard(o)),
-    onb ? inviteCard(onb.stores) : card('新增設計師', h('p', {class: 'muted small'}, '新增設計師功能還沒上線。'))
-  );
-}
 function onboardingCard(o) {
-  const items = [['基本資料與 isoPOS', o.profile], ['綁定 LINE', o.line_bound], ['Webhook 驗證', o.webhook], ['本人配對', o.tester], ['小幫手回覆', o.test_reply], ['班表載入', o.schedule]];
-  const act = (action, label, primary) => h('button', {class: 'btn' + (primary ? ' primary' : ''), onclick: () => confirmDecide(o, action, label)}, label);
   return card(null,
     h('div', {class: 'row'}, h('div', null, h('div', {class: 'head'}, o.name), h('div', {class: 'muted small'}, `${o.store || ''}・${ONB[o.status] || o.status}・${o.email || ''}`))),
+    ...onboardingParts(o));
+}
+function onboardingParts(o) {
+  const items = [['基本資料與 isoPOS', o.profile], ['綁定 LINE', o.line_bound], ['Webhook 驗證', o.webhook], ['本人配對', o.tester], ['小幫手回覆', o.test_reply], ['班表載入', o.schedule]];
+  const act = (action, label, primary) => h('button', {class: 'btn' + (primary ? ' primary' : ''), onclick: () => confirmDecide(o, action, label)}, label);
+  return [
     h('ul', {class: 'muted small'}, ...items.map(([t, ok]) => h('li', null, h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○'), ' ', t))),
     o.line_name ? h('p', {class: 'muted small'}, `LINE：${o.line_name} ${o.line_id || ''}`) : null,
     o.line_bound ? webhookBox(o) : null,
@@ -157,7 +95,7 @@ function onboardingCard(o) {
       ['invited', 'setup', 'pending'].includes(o.status) ? act('void', '作廢') : null,
       ['active', 'paused'].includes(o.status) ? act('disable', '停用（離職）') : null),
     // V146 店長代管: open their setup page directly, without their login.
-    h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: e => actAs(o, e.target)}, '進入他的後台（代管）')));
+    h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: e => actAs(o, e.target)}, '進入他的設定頁（代管）'))];
 }
 // V158 一鍵切換: where the designer's LINE messages go. Only the owner can switch; customers are affected at once.
 function webhookBox(o) {
@@ -187,7 +125,7 @@ function confirmWebhook(o, mode) {
             if (r.useWebhook === false) notes.push('⚠️ 「Use webhook」是關的：請到 LINE Developers → Messaging API 打開 Use webhook，客人的訊息才會送進來');
             if (toUs) notes.push('記得到「LINE 官方帳號」App → 設定 → 回應設定，關閉「自動回應訊息」');
             box.replaceChildren(card(toUs ? '已切換到小幫手' : '已退回原本設定', ...notes.map(t => h('p', {class: 'small'}, t)),
-              h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: () => { close(); cache = {}; go('designers'); }}, '好'))));
+              h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: () => { close(); cache = {}; reload(); }}, '好'))));
           } catch (err) { e.target.disabled = false; msg.textContent = WEBHOOK_REASON[err?.body?.reason] || '切換失敗，稍後再試'; } }}, toUs ? '切換' : '退回'))));
   document.body.append(box);
 }
@@ -211,10 +149,10 @@ function inviteCard(stores) {
     h('label', {class: 'f'}, '稱呼', name), h('label', {class: 'f'}, '店別', storeSel), h('label', {class: 'f'}, 'Gmail', email), msg,
     h('button', {class: 'btn primary', onclick: async e => {
       e.target.disabled = true; msg.textContent = '';
-      try { const r = await api('/designers/invite', {method: 'POST', body: JSON.stringify({name: name.value.trim(), store: storeSel.value, email: email.value.trim()})}); delete cache.overview; await go('designers'); showInvite(name.value.trim(), r.inviteUrl); }
+      try { const r = await api('/designers/invite', {method: 'POST', body: JSON.stringify({name: name.value.trim(), store: storeSel.value, email: email.value.trim()})}); delete cache.overview; await reload(); showInvite(name.value.trim(), r.inviteUrl); }
       catch (err) { const why = err?.body?.reason || err?.body?.error; msg.textContent = why === 'email_in_use' ? '這個 Gmail 已經邀請過了' : why === 'invalid_request' ? '請確認稱呼和 Gmail' : why === 'unknown_store' ? '找不到這個店別' : '產生失敗，稍後再試'; e.target.disabled = false; }
-    }}, '產生邀請'),
-    h('p', {class: 'muted small'}, h('a', {href: 'setup.html?demo=1'}, '看設定頁示範（不會儲存）')));
+    }}, '產生邀請')
+  );
 }
 function showInvite(name, url) {
   const close = () => box.remove();
@@ -234,7 +172,7 @@ function confirmDecide(o, action, label) {
     card(`${label}：${o.name}？`, h('p', null, why),
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
         h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true;
-          try { await api('/designers/decide', {method: 'POST', body: JSON.stringify({designer: o.designer, action})}); cache = {}; close(); go('designers'); }
+          try { await api('/designers/decide', {method: 'POST', body: JSON.stringify({designer: o.designer, action})}); cache = {}; close(); reload(); }
           catch (err) { close(); oops(err); } }}, label))));
   document.body.append(box);
 }
@@ -247,35 +185,10 @@ function confirmSwitch(d, status) {
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
-          try { await api('/designer-status', {method: 'POST', body: JSON.stringify({designer: d.id, status})}); cache = {}; close(); go('designers'); }
+          try { await api('/designer-status', {method: 'POST', body: JSON.stringify({designer: d.id, status})}); cache = {}; close(); reload(); }
           catch (err) { close(); oops(err); }
         }}, '確定'))));
   document.body.append(box);
-}
-
-async function holds() {
-  const tabs = await designerTabs('holds');
-  const {holds: list} = await api('/holds' + dq());
-  if (!list?.length) return show(...(tabs ? [tabs] : []), card('未確認保留', h('p', {class: 'muted'}, '目前沒有。')));
-  const byDay = {};
-  for (const x of list) (byDay[x.day] ||= []).push(x);
-  show(...(tabs ? [tabs] : []), card(`未確認保留 ${list.length} 筆`, h('p', {class: 'muted small'}, '客人在 LINE 選了時段，還沒在 isoPOS 完成預約。客人完成預約後會自動變成已確認；連結過期、isoPOS 也沒有這筆預約時，系統會自動放掉。'),
-    ...Object.entries(byDay).flatMap(([day, items]) => [h('div', {class: 'day'}, dayLabel(day)),
-      ...items.map(x => h('div', {class: 'item'},
-        h('div', null, h('div', null, h('strong', null, hhmm(x.time)), ' ', x.name || ''),
-          h('div', {class: 'muted small'}, (Array.isArray(x.items) && x.items.length ? x.items.join('＋') : x.service || ''))),
-        h('span', {class: 'tag' + (x.link === 'expired' || x.link === 'none' ? ' warn' : '')}, LINK[x.link] || x.link)))])));
-}
-
-async function waiting() {
-  const tabs = await designerTabs('waiting');
-  const {waiting: list} = await api('/waiting' + dq());
-  show(...(tabs ? [tabs] : []), card(`等${whoName()}回覆 ${list?.length ?? 0} 位`,
-    h('p', {class: 'muted small'}, `客人選了「等${whoName()}回覆」後，小幫手不會回他。在 LINE 回完、事情處理好了，按「已回覆」，小幫手就會恢復回覆這位客人。`),
-    ...(list?.filter(w => w.ref).length > 1 ? [h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => confirmResolveAll(list.filter(w => w.ref))}, `全部已回覆（${list.filter(w => w.ref).length} 位）`))] : []),
-    ...(list?.length ? list.map(w => h('div', {class: 'item'},
-      h('div', null, h('div', null, w.name), h('div', {class: 'muted small'}, '已等 ' + ago(w.since))),
-      w.ref ? h('button', {class: 'btn', onclick: () => confirmResolve(w)}, '已回覆') : null)) : [h('p', {class: 'muted'}, '目前沒有。')])));
 }
 
 function confirmResolveAll(items) {
@@ -289,7 +202,7 @@ function confirmResolveAll(items) {
           e.target.disabled = true;
           try {
             const r = await api('/waiting/resolve-all' + dq(), {method: 'POST', body: JSON.stringify({refs: items.map(w => w.ref)})});
-            close(); await go('waiting');
+            close(); await reload();
             if (r?.changed > 0) main.prepend(h('div', {class: 'demo'}, `已處理 ${r.resolved} 位；有 ${r.changed} 位剛剛又按了「等峻回覆」，留在清單上。`));
           } catch (err) { close(); oops(err); }
         }}, '全部已回覆'))));
@@ -305,42 +218,13 @@ function confirmResolve(w) {
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
-          try { await api('/waiting/resolve' + dq(), {method: 'POST', body: JSON.stringify({ref: w.ref})}); close(); go('waiting'); }
+          try { await api('/waiting/resolve' + dq(), {method: 'POST', body: JSON.stringify({ref: w.ref})}); close(); reload(); }
           catch (err) {
             close();
-            if (err?.code === 409) { await go('waiting'); main.prepend(h('div', {class: 'demo'}, '這位客人剛剛又有新動作，清單已更新，請再看一次。')); }
+            if (err?.code === 409) { await reload(); main.prepend(h('div', {class: 'demo'}, '這位客人剛剛又有新動作，清單已更新，請再看一次。')); }
             else oops(err);
           }
         }}, '已回覆'))));
-  document.body.append(box);
-}
-
-const MONTH = {open: '開放中', approved: '已核准・等班表', closed: '未開放'};
-function monthsCard(months) {
-  return card('開放月份',
-    h('p', {class: 'muted small'}, '按「開放」記下你的核准；系統會自動從 isoPOS 載入那個月的班表，載入後客人就看得到。'),
-    ...(months || []).map(m => h('div', {class: 'item'},
-      h('div', null, h('strong', null, Number(m.month.slice(5)) + '月'), h('div', {class: 'muted small'}, m.month.slice(0, 4) + ' 年')),
-      h('div', {class: 'row'},
-        h('span', {class: 'tag' + (m.status === 'approved' ? ' warn' : '')}, MONTH[m.status] || m.status),
-        m.can_approve ? h('button', {class: 'btn', onclick: () => confirmMonth(m, 'approve')}, '開放') : null,
-        m.can_revoke ? h('button', {class: 'btn', onclick: () => confirmMonth(m, 'revoke')}, '取消核准') : null))));
-}
-
-function confirmMonth(m, action) {
-  const label = Number(m.month.slice(5)) + '月', close = () => box.remove();
-  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
-    card(action === 'approve' ? `開放 ${label}？` : `取消 ${label} 的核准？`,
-      ...(action === 'approve' ? [
-        h('p', null, `請先確認 ${label} 的班表已經在 isoPOS 排好。`),
-        h('p', {class: 'muted small'}, `按下後會記下你的核准。系統會在下一次整點更新時從 isoPOS 載入 ${label} 班表，載入完成後客人就會看到 ${label}。`)]
-       : [h('p', null, `班表還沒載入，取消後 ${label} 回到未開放。`)]),
-      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
-        h('button', {class: 'btn primary', onclick: async e => {
-          e.target.disabled = true;
-          try { await api('/months/' + action, {method: 'POST', body: JSON.stringify({month: m.month})}); close(); delete cache.overview; go('settings'); }
-          catch (err) { close(); if (err?.code === 409) { await go('settings'); main.prepend(h('div', {class: 'demo'}, '狀態剛剛有變動，已重新整理。')); } else oops(err); }
-        }}, action === 'approve' ? '開放' : '取消核准'))));
   document.body.append(box);
 }
 
@@ -353,22 +237,22 @@ const NOTIFY_HELP = [
   '打開後，只有之後才確認的預約會收到通知，以前的不會補發。'];
 function notifyCard(d) {
   const on = d.confirm_notify === true, m = d.notify_month || {}, may = d.designer_can_toggle === true;
-  return card(`${d.name} 的預約完成通知`,
+  return card('預約完成通知',
     h('div', {class: 'item'}, h('div', null, h('strong', null, '預約成功自動通知客人'),
         h('div', {class: 'muted small'}, `這個月已通知 ${m.sent ?? 0} 則` + ((m.skipped ?? 0) ? `，${m.skipped} 則沒發出（請手動回覆）` : ''))),
       h('div', {class: 'row'}, h('span', {class: 'tag' + (on ? '' : ' warn')}, on ? '已打開' : '已關閉'),
         h('button', {class: 'btn', onclick: () => confirmNotify(d, !on)}, on ? '關閉' : '打開'))),
-    // V156: the owner keeps control. Only when allowed can the designer switch it herself.
-    h('div', {class: 'item'}, h('div', null, h('strong', null, `允許 ${d.name} 自己開關`),
+    // V156: the owner keeps control. Only when allowed can the designer switch it herself (not for JUN's own).
+    d.id === 'jun' ? null : h('div', {class: 'item'}, h('div', null, h('strong', null, `允許 ${d.name} 自己開關`),
         h('div', {class: 'muted small'}, may ? '已允許：她可以在設定頁自己打開或關閉。' : '未允許：她不能自己改，只有你能在這裡改。')),
       h('div', {class: 'row'}, h('span', {class: 'tag' + (may ? '' : ' warn')}, may ? '已允許' : '未允許'),
         h('button', {class: 'btn', onclick: () => setCanToggle(d, !may)}, may ? '收回' : '允許'))),
-    h('ul', {class: 'muted small'}, ...NOTIFY_HELP.map(t => h('li', null, t))));
+    h('details', {class: 'help'}, h('summary', null, '說明'), h('ul', {class: 'muted small'}, ...NOTIFY_HELP.map(t => h('li', null, t)))));
 }
 function setCanToggle(d, allowed) {
   const msg = allowed ? `允許 ${d.name} 自己打開或關閉預約完成通知？` : `收回後她就不能自己改，而且會一起把通知關掉。收回 ${d.name} 的權限？`;
   if (!confirm(msg)) return;
-  api('/designers/can-toggle', {method: 'POST', body: JSON.stringify({designer: d.id, allowed})}).then(() => { delete cache.overview; go('settings'); }).catch(oops);
+  api('/designers/can-toggle', {method: 'POST', body: JSON.stringify({designer: d.id, allowed})}).then(() => { delete cache.overview; reload(); }).catch(oops);
 }
 function confirmNotify(d, on) {
   const close = () => box.remove();
@@ -379,7 +263,7 @@ function confirmNotify(d, on) {
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
-          try { await api('/confirm-notify', {method: 'POST', body: JSON.stringify({designer: d.id, on})}); close(); delete cache.overview; go('settings'); }
+          try { await api('/confirm-notify', {method: 'POST', body: JSON.stringify({designer: d.id, on})}); close(); delete cache.overview; reload(); }
           catch (err) { close(); oops(err); }
         }}, on ? '打開' : '關閉'))));
   document.body.append(box);
@@ -394,7 +278,7 @@ function offpeakCard(d) {
     h('div', {class: 'row'}, h('span', {class: 'tag' + (o[key] ? '' : ' warn')}, o[key] ? '已打開' : '已關閉'),
       h('button', {class: 'btn', disabled: !!disabled, onclick: () => confirmOffpeak(d, key, !o[key])}, o[key] ? '關閉' : '打開')));
   const state = !o.season ? '淡季模式關閉中：照平常規則。' : !(o.mon_thu || o.all_days) ? '總開關已打開，但還沒選日子（一到四或全時段），目前不會加開。' : o.all_days ? '每天加開。' : '禮拜一到禮拜四加開。';
-  return card('淡季模式',
+  return h('details', {class: 'card more'}, h('summary', null, '淡季模式・', state.replace(/：.*$/, '').replace(/。$/, '')),
     h('p', {class: 'small'}, h('strong', null, state)),
     sw('season', '淡季總開關', '關掉就全部回到平常規則'),
     sw('mon_thu', '一到四', '禮拜一到禮拜四加開', !o.season),
@@ -434,7 +318,7 @@ function confirmOffpeak(d, key, on) {
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
         h('button', {class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
-          try { await api('/offpeak', {method: 'POST', body: JSON.stringify({designer: d.id, switch: key, on})}); close(); delete cache.overview; go('settings'); }
+          try { await api('/offpeak', {method: 'POST', body: JSON.stringify({designer: d.id, switch: key, on})}); close(); delete cache.overview; reload(); }
           catch (err) { close(); oops(err); }
         }}, on ? '打開' : '關閉'))));
   document.body.append(box);
@@ -456,28 +340,186 @@ function appearanceCard(look) {
     h('p', {class: 'muted small'}, '這一頁就是之後設計師會看到的設定方式。存好後，下一則訊息起客人就會看到。'), open, body);
 }
 
-async function settings() {
-  // /months arrives with backend V131; until then the settings page still works without the card.
-  const [{designers: list}, monthsRes, look] = await Promise.all([cache.overview || api('/overview'), api('/months').catch(err => { if (err?.code === 401) throw err; return null; }),
-    api('/appearance?designer=jun').catch(err => { if (err?.code === 401) throw err; return null; })]);
-  // confirm_notify arrives with backend V142; before that the card is not shown.
-  show(...(look && look.theme ? [appearanceCard(look)] : []), ...(monthsRes ? [monthsCard(monthsRes.months)] : []), ...(list || []).filter(d => typeof d.confirm_notify === 'boolean').map(notifyCard), ...(list || []).filter(d => d.id === 'jun' && d.offpeak).map(offpeakCard), ...(list || []).map(d => {
-    const st = d.settings, v = st?.template_values || {}, w = st?.personal_rules?.weekendEarlyCut;
-    if (!st) return card(d.name, h('p', {class: 'muted'}, '還沒有設定。'));
-    return card(`${d.name} 的預約規則`, rows([
-      ['模板', st.template === 'shop-standard' ? '店內標準' : st.template],
-      ['洗剪時段', (v.cutSlots || []).join('、') || '—'],
-      ['燙染時段', (v.permColorSlots || []).join('、') || '—'],
-      // V155: designers set their own; JUN's availability does not use these.
-      ...(d.id !== 'jun' ? [['服務時間', `洗剪 ${Number.isInteger(v.cutMinutes) ? v.cutMinutes : 60} 分鐘・燙染 ${Number.isInteger(v.permMinutes) ? v.permMinutes : 90} 分鐘（設計師自己設定）`]] : []),
-      ['當天預約', v.sameDayCutoffMinutes ? `開始前 ${v.sameDayCutoffMinutes} 分鐘截止` : '—'],
-      ['上下班', '照預約表上打的上班 / 下班'],
-      ...(w ? [['個人規則', `週六日 ${w.starts.join('、')} 洗剪，當週${WEEK[w.releaseWeekday]}才開放`]] : [])]),
-      h('p', {class: 'muted small'}, '這一版只能看。要改，請直接跟 Claude 說，由你核准後才會上線。'));
-  }));
+// ---------- V165 screens: 首頁 / 設計師 / 客人 / 店的設定 (built for about 10 designers) ----------
+let personId = null, guestView = 'waiting';
+const reload = () => go(current);
+const tpeHour = () => Number(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Taipei', hour: '2-digit', hourCycle: 'h23'}).format(new Date()));
+const tpeDay = () => Number(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Taipei', day: '2-digit'}).format(new Date()));
+const nameOf = d => d.id === 'jun' ? '峻' : (d.name || d.id);
+const STORE_LABEL = {'finus-1': '民生店', 'finus-2': '安東店'};
+const monthLabel = m => Number(String(m).slice(5, 7)) + '月';
+const nextMonthKey = () => { const t = new Date(Date.now() + 8 * 3600e3); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() + 1); return t.toISOString().slice(0, 7); };
+// Health of one designer: ok / warn (needs JUN) / bad (problem) / off.
+function health(d) {
+  if (d.status === 'pending') return {tone: 'warn', line: '設定好了，等你核准', pill: '核准'};
+  if (['invited', 'setup'].includes(d.status)) return {tone: 'off', line: d.status === 'invited' ? '已邀請，等他登入' : '設定中', pill: ONB[d.status]};
+  if (d.status === 'paused') return {tone: 'off', line: '自動回覆關著', pill: '休息中'};
+  const age = d.last_checked ? (Date.now() - Date.parse(d.last_checked)) / 60000 : Infinity, h = tpeHour();
+  if (h >= 9 && h < 22 && age > 30) return {tone: 'bad', line: Number.isFinite(age) ? `空位 ${ago(d.last_checked)}沒更新` : '還沒有空位資料', pill: '要處理'};
+  const line = `${ago(d.last_checked)}前更新・之後 ${d.open_days ?? 0} 天有上班`;
+  return {tone: d.waiting ? 'warn' : 'ok', line, pill: d.waiting ? `${d.waiting} 等回覆` : null};
+}
+const avatar = (d, tone) => h('span', {class: 'av'}, nameOf(d).slice(0, 2), h('i', {class: 'dot ' + tone}));
+function designerRow(d) {
+  const x = health(d);
+  return h('button', {class: 'drow', onclick: () => openPerson(d.id)}, avatar(d, x.tone),
+    h('span', {class: 't'}, h('b', null, nameOf(d)), h('small', null, x.line)),
+    x.pill ? h('span', {class: 'pill' + (x.tone === 'ok' || x.tone === 'off' ? '' : ' warn')}, x.pill) : null, h('span', {class: 'chev'}, '›'));
+}
+function grouped(board) {
+  const stores = [...new Set(board.map(d => d.store_id))];
+  return stores.flatMap(st => [h('div', {class: 'store'}, STORE_LABEL[st] || st), h('div', {class: 'list'}, ...board.filter(d => d.store_id === st).map(designerRow))]);
+}
+const openPerson = id => { personId = id; go('person'); };
+const openGuests = (id, view) => { viewDesigner = id; guestView = view; go('guests'); };
+
+async function home() {
+  const [{board}, ov] = await Promise.all([api('/board'), cache.overview ? Promise.resolve(cache.overview) : api('/overview')]);
+  cache.overview = ov; cache.board = board;
+  const todo = [];
+  const item = (icon, tone, title, sub, onclick) => h('button', {class: 'todo', onclick}, h('span', {class: 'ico ' + tone}, icon), h('span', {class: 't'}, h('b', null, title), sub ? h('small', null, sub) : null), h('span', {class: 'chev'}, '›'));
+  for (const d of board) {
+    if (d.waiting) todo.push(item('💬', 'w', `${nameOf(d)} 有 ${d.waiting} 位客人等回覆`, d.oldest_wait ? `最久等了 ${ago(d.oldest_wait)}` : '', () => openGuests(d.id, 'waiting')));
+    if (d.status === 'pending') todo.push(item('✋', 'a', `${nameOf(d)} 設定好了，等你核准`, STORE_LABEL[d.store_id] || '', () => openPerson(d.id)));
+    const x = health(d);
+    if (x.tone === 'bad') todo.push(item('⚠️', 'w', `${nameOf(d)} ${x.line}`, 'isoPOS 可能讀不到他的班表，請跟 Claude 說', () => openPerson(d.id)));
+    if (['active', 'paused'].includes(d.status) && d.next_month === 'closed' && tpeDay() >= 20)
+      todo.push(item('📅', 'a', `${nameOf(d)} 的 ${monthLabel(nextMonthKey())} 還沒開放`, 'isoPOS 排好班後，按開放客人才約得到', () => openPerson(d.id)));
+  }
+  for (const t of summarize(ov?.status).filter(t => !/空位|更新/.test(t))) todo.push(item('⚠️', 'w', `峻：${t}`, '', () => openPerson('jun')));
+  show(
+    h('div', {class: 'card'}, h('h2', null, '今天要處理'), ...(todo.length ? todo : [h('p', {class: 'ok-line'}, '✓ 目前沒有要處理的事')])),
+    ...grouped(board),
+    refreshLine()
+  );
+}
+// 立即更新 as one small line (the 10-minute refresh runs by itself).
+function refreshLine(designer) {
+  const msg = h('span', null, '今天和明天每 10 分鐘自動從 isoPOS 更新。');
+  return h('p', {class: 'muted small refresh'}, msg, ' ', h('button', {class: 'btn mini', onclick: async e => {
+    e.target.disabled = true; msg.textContent = '更新中…';
+    try { const r = DEMO ? {ok: true} : await api('/refresh-now', {method: 'POST', body: JSON.stringify(designer ? {designer} : {})}); msg.textContent = r.ok ? '✓ 已更新今天和明天。' : '更新失敗，稍後再試。'; }
+    catch (err) { const b = err?.body || {}; msg.textContent = b.reason === 'too_soon' ? `剛剛才更新過，${b.retryAfter || 30} 秒後可以再按。` : '更新失敗，稍後再試。'; }
+    setTimeout(() => { e.target.disabled = false; }, 5000);
+  }}, '立即更新'));
 }
 
-const SCREENS = {overview, designers, holds, waiting, settings};
+async function designers() {
+  const [{board}, onb] = await Promise.all([api('/board'), api('/onboarding').catch(err => { if (err?.code === 401) throw err; return null; })]);
+  cache.board = board;
+  // Needs-you first (pending, problems), then by store.
+  const rank = d => d.status === 'pending' ? 0 : health(d).tone === 'bad' ? 1 : 2;
+  const sorted = [...board].sort((a, b) => rank(a) - rank(b));
+  show(...grouped(sorted), onb ? inviteCard(onb.stores) : null);
+}
+
+async function person() {
+  const [{board}, ov, onb] = await Promise.all([api('/board'), api('/overview'), api('/onboarding').catch(() => null)]);
+  cache.overview = ov;
+  const b = board.find(x => x.id === personId), d = (ov.designers || []).find(x => x.id === personId) || {id: personId, name: b?.name, status: b?.status};
+  const o = (onb?.designers || []).find(x => x.designer === personId);
+  if (!b) return show(card('找不到這位設計師', h('button', {class: 'btn', onclick: () => go('designers')}, '回設計師列表')));
+  const open = ['active', 'paused'].includes(b.status), x = health(b);
+  const [months, look] = await Promise.all([api('/months?designer=' + encodeURIComponent(b.id)).catch(() => null),
+    b.id === 'jun' ? api('/appearance?designer=jun').catch(() => null) : Promise.resolve(null)]);
+  const v = d.settings?.template_values || {};
+  const num = (n, label, onclick) => h('button', {class: 'num' + (n ? ' warn' : ''), onclick}, h('span', {class: 'big'}, n ?? '—'), h('span', {class: 'muted small'}, label));
+  show(
+    h('button', {class: 'back', onclick: () => go('designers')}, '‹ 設計師'),
+    h('div', {class: 'pname'}, avatar(b, x.tone), h('div', null, h('div', {class: 'head'}, nameOf(b)), h('div', {class: 'muted small'}, `${STORE_LABEL[b.store_id] || ''}・${ONB[b.status] || STATUS[b.status] || b.status}`))),
+    open ? card(null, h('div', {class: 'row'}, h('div', null, h('b', null, '自動回覆'), h('div', {class: 'muted small'}, b.status === 'active' ? '開著：客人在 LINE 可以自己約' : '關著：小幫手不回，要你自己回')),
+      h('button', {class: 'switch', role: 'switch', 'aria-checked': String(b.status === 'active'), 'aria-label': '自動回覆', onclick: () => confirmSwitch({...d, name: nameOf(b)}, b.status === 'active' ? 'paused' : 'active')}))) : null,
+    open ? h('div', {class: 'nums'}, num(b.waiting, '位等回覆', () => openGuests(b.id, 'waiting')), num(b.held, '筆未確認保留', () => openGuests(b.id, 'holds'))) : null,
+    open ? card('狀態', rows([['isoPOS 更新', x.tone === 'bad' ? x.line : (b.last_checked ? `✓ ${ago(b.last_checked)}前` : '—')],
+      ['LINE', b.line_connected ? (o?.line_name ? `${o.line_name}` : '已連接') : '未連接'], ['預約完成通知', d.confirm_notify ? '開著' : '關著']]), refreshLine(b.id)) : null,
+    months?.months ? monthsCard(b, months.months) : null,
+    open && typeof d.confirm_notify === 'boolean' ? notifyCard({...d, name: nameOf(b)}) : null,
+    d.settings ? card('時段', rows([['洗剪', (v.cutSlots || []).join('、') || '—'], ['燙染', (v.permColorSlots || []).join('、') || '—'],
+      ...(b.id !== 'jun' ? [['服務時間', `洗剪 ${Number.isInteger(v.cutMinutes) ? v.cutMinutes : 60}・燙染 ${Number.isInteger(v.permMinutes) ? v.permMinutes : 90} 分鐘`]] : [])]),
+      h('p', {class: 'muted small'}, b.id === 'jun' ? '要改時段，請跟 Claude 說。' : '設計師在自己的設定頁可以改。')) : null,
+    b.id === 'jun' && d.offpeak ? offpeakCard(d) : null,
+    look && look.theme ? appearanceCard(look) : null,
+    o && !open ? card('設定進度', ...onboardingParts(o)) : null,
+    o && open ? h('details', {class: 'card more'}, h('summary', null, 'LINE 和其他操作'), ...onboardingParts(o)) : null);
+}
+
+async function guests() {
+  const board = cache.board || (await api('/board')).board; cache.board = board;
+  const open = board.filter(d => ['active', 'paused'].includes(d.status));
+  if (!open.some(d => d.id === viewDesigner)) viewDesigner = open[0]?.id || 'jun';
+  const chips = h('div', {class: 'chips'}, ...open.map(d => h('button', {class: 'chip' + (d.id === viewDesigner ? ' on' : ''), onclick: () => { viewDesigner = d.id; reload(); }},
+    nameOf(d) + (d.waiting ? `・${d.waiting}` : ''))));
+  const cur = open.find(d => d.id === viewDesigner) || {};
+  const seg = h('div', {class: 'seg'}, ...[['waiting', `等回覆 ${cur.waiting ?? ''}`], ['holds', `未確認保留 ${cur.held ?? ''}`]].map(([k, label]) =>
+    h('button', {class: k === guestView ? 'on' : '', onclick: () => { guestView = k; reload(); }}, label)));
+  show(chips, seg, ...(guestView === 'holds' ? await holdsList() : await waitingList()));
+}
+async function waitingList() {
+  const {waiting: list} = await api('/waiting' + dq());
+  const refs = (list || []).filter(w => w.ref);
+  return [card(null,
+    ...(refs.length > 1 ? [h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => confirmResolveAll(refs)}, `全部已回覆（${refs.length} 位）`))] : []),
+    ...(list?.length ? list.map(w => h('div', {class: 'item'}, h('span', {class: 'av'}, String(w.name || '客').slice(0, 1)),
+      h('div', {class: 't'}, h('div', null, w.name), h('div', {class: 'muted small'}, '等了 ' + ago(w.since))),
+      w.ref ? h('button', {class: 'btn primary', onclick: () => confirmResolve(w)}, '已回覆') : null)) : [h('p', {class: 'ok-line'}, '✓ 沒有客人在等')])),
+    h('p', {class: 'muted small'}, `在 LINE 回完客人後按「已回覆」，小幫手就會恢復回覆這位客人。`)];
+}
+async function holdsList() {
+  const {holds: list} = await api('/holds' + dq());
+  if (!list?.length) return [card(null, h('p', {class: 'ok-line'}, '✓ 沒有未確認的保留'))];
+  const byDay = {};
+  for (const x of list) (byDay[x.day] ||= []).push(x);
+  return [card(null, ...Object.entries(byDay).flatMap(([day, items]) => [h('div', {class: 'day'}, dayLabel(day)),
+      ...items.map(x => h('div', {class: 'item'}, h('div', null, h('div', null, h('strong', null, hhmm(x.time)), ' ', x.name || ''),
+        h('div', {class: 'muted small'}, Array.isArray(x.items) && x.items.length ? x.items.join('＋') : x.service || ''))))])),
+    h('p', {class: 'muted small'}, '客人選了時段、還沒在 isoPOS 完成預約。完成後會自動確認；連結過期、isoPOS 也沒有這筆預約時，系統會自動放掉。')];
+}
+
+async function shop() {
+  const [{board}, onb] = await Promise.all([api('/board'), api('/onboarding').catch(() => null)]);
+  const nm = nextMonthKey(), ready = board.filter(d => ['setup', 'pending', 'active', 'paused'].includes(d.status) && d.id);
+  const msg = h('p', {class: 'small'});
+  show(
+    card('開放月份',
+      h('p', {class: 'muted small'}, `設計師在 isoPOS 排好 ${monthLabel(nm)} 的班之後，自己在設定頁按「開放」，或由你在這裡開。開放後系統會在一小時內載入班表，客人就約得到。`),
+      ...ready.map(d => h('div', {class: 'item'}, h('div', null, nameOf(d)),
+        h('span', {class: 'tag' + (d.next_month === 'closed' ? ' warn' : '')}, d.next_month === 'open' ? `${monthLabel(nm)} 已開放` : d.next_month === 'approved' ? '已開放・載入中' : '還沒開放'))),
+      msg,
+      h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: () => confirmMonthAll(nm)}, `${monthLabel(nm)} 全部設計師一次開放`))),
+    onb ? inviteCard(onb.stores) : null);
+}
+const MONTH = {open: '已開放', approved: '已開放・載入中', closed: '還沒開放'};
+function monthsCard(d, months) {
+  return card('開放月份',
+    ...months.map(m => h('div', {class: 'item'}, h('div', null, h('strong', null, monthLabel(m.month))),
+      h('div', {class: 'row'}, h('span', {class: 'tag' + (m.status === 'closed' ? ' warn' : '')}, MONTH[m.status] || m.status),
+        m.can_approve ? h('button', {class: 'btn', onclick: () => confirmMonth(d, m, 'approve')}, '開放') : null,
+        m.can_revoke ? h('button', {class: 'btn', onclick: () => confirmMonth(d, m, 'revoke')}, '取消開放') : null))),
+    h('p', {class: 'muted small'}, '請先確認 isoPOS 的班表（休假、上下班）已經排好再開放。'));
+}
+function confirmMonth(d, m, action) {
+  const label = monthLabel(m.month), close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(action === 'approve' ? `開放 ${nameOf(d)} 的 ${label}？` : `取消 ${nameOf(d)} 的 ${label}？`,
+      h('p', null, action === 'approve' ? `請先確認 ${label} 的班表已經在 isoPOS 排好。開放後一小時內載入，客人就約得到。` : `班表還沒載入，取消後 ${label} 回到還沒開放。`),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true;
+          try { await api('/months/' + action, {method: 'POST', body: JSON.stringify({month: m.month, designer: d.id})}); close(); reload(); }
+          catch (err) { close(); if (err?.code === 409) { await reload(); main.prepend(h('div', {class: 'demo'}, '狀態剛剛有變動，已重新整理。')); } else oops(err); } }}, action === 'approve' ? '開放' : '取消開放'))));
+  document.body.append(box);
+}
+function confirmMonthAll(month) {
+  const label = monthLabel(month), close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(`所有設計師的 ${label} 一次開放？`, h('p', null, `請先確認大家 ${label} 的班表都已經在 isoPOS 排好。已經開放的人不受影響。`),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true;
+          try { const r = await api('/months/approve', {method: 'POST', body: JSON.stringify({month, designer: 'all'})}); close(); await reload(); main.prepend(h('div', {class: 'demo'}, `已開放 ${r?.opened?.length ?? 0} 位設計師的 ${label}。`)); }
+          catch (err) { close(); oops(err); } }}, '全部開放'))));
+  document.body.append(box);
+}
+
+const SCREENS = {home, designers, person, guests, shop};
 // V163: a failed action keeps the page and shows a note on top (a failed screen load still uses fail()).
 function oops(err) {
   if (err?.code === 401) return login();
@@ -492,7 +534,8 @@ function fail(err) {
 }
 async function go(name) {
   current = name;
-  for (const b of tabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === name);
+  for (const b of tabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === (name === 'person' ? 'designers' : name));
+  window.scrollTo(0, 0);
   try { await SCREENS[name](); } catch (err) { fail(err); }
 }
 tabs.addEventListener('click', e => { const t = e.target.closest('button')?.dataset.tab; if (t) go(t); });
@@ -510,7 +553,7 @@ function relogin() {
   liff.login({redirectUri: here()});
 }
 async function login() {
-  if (DEMO) { tabs.hidden = false; return go('overview'); }
+  if (DEMO) { tabs.hidden = false; return go('home'); }
   if (!CFG.LIFF_ID) return show(card('還沒設定 LINE 登入', h('p', null, '後台要先建立 LINE Login 頻道和 LIFF，Claude 會一步一步帶你做。'),
     h('p', {class: 'muted small'}, '想先看畫面：網址後面加 ?demo=1')));
   if (!window.liff) return fail({});
@@ -549,12 +592,21 @@ function demo(path, init) {
   if (path.startsWith('/appearance')) { if (init?.method === 'POST') { jun.look = JSON.parse(init.body); return Promise.resolve({ok: true}); } return Promise.resolve(jun.look || {theme: 'greige', texts: {}, name: '峻'}); }
   if (path === '/offpeak/hours') { const b = JSON.parse(init.body); jun.offpeak.cut_hours = b.cutHours; jun.offpeak.perm_halves = b.permHalves; return Promise.resolve({ok: true}); }
   if (path === '/offpeak') { const b = JSON.parse(init.body); jun.offpeak[b.switch] = b.on; return Promise.resolve({ok: true}); }
-  if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dvj', name: 'VJ', status: 'pending', store: '民生店', email: 'vj@example.com', profile: true, line_bound: true, line_name: 'VJ 測試', line_id: '@123abc', webhook_state: {mode: null, previous_host: 'gpt-pilot.example.co'}, webhook: true, tester: true, test_reply: true, schedule: true}])});
+  if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dmi', name: 'Mino', status: 'pending', store: '安東店', email: 'mino@example.com', profile: true, line_bound: true, line_name: 'Mino 的店', line_id: '@123abc', webhook_state: {mode: null, previous_host: 'gpt-pilot.example.co'}, webhook: true, tester: true, test_reply: true, schedule: true}])});
   if (path === '/designers/webhook') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); o.webhook_state = {...(o.webhook_state || {}), mode: b.mode, previous_host: 'gpt-pilot.example.co'}; return Promise.resolve({ok: true, mode: b.mode, verified: true, statusCode: 200, useWebhook: true}); }
   if (path === '/designers/invite' || path === '/designers/reinvite') return Promise.resolve({ok: true, inviteUrl: location.origin + '/finus-admin/designer.html?invite=demo'});
   if (path === '/designers/decide') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); if (o) o.status = {approve: 'active', send_back: 'setup', void: 'left', disable: 'left'}[b.action]; window.demoOnb = window.demoOnb.filter(x => x.status !== 'left'); return Promise.resolve({ok: true}); }
   if (path === '/confirm-notify') { jun.confirm_notify = JSON.parse(init.body).on; return Promise.resolve({ok: true}); }
-  if (path === '/overview') return Promise.resolve({designers: [jun], status: {now: new Date().toISOString(), snapshot_newest: iso(0, 3), snapshot_expires: iso(1, 9),
+  if (path === '/board') { const ago = m => new Date(Date.now() - m * 60000).toISOString(); return Promise.resolve({board: [
+    {id: 'jun', name: 'JUN', store_id: 'finus-1', status: jun.status, waiting: (cache.demoWaiting || [1, 2]).length, held: 3, oldest_wait: ago(180), last_checked: ago(3), open_days: 22, next_month: 'closed', line_connected: true},
+    {id: 'dvj', name: 'VJ', store_id: 'finus-1', status: 'active', waiting: 0, held: 0, last_checked: ago(4), open_days: 21, next_month: 'approved', line_connected: true},
+    {id: 'dcu', name: 'Curly', store_id: 'finus-1', status: 'paused', waiting: 0, held: 0, last_checked: ago(5), open_days: 18, next_month: 'closed', line_connected: true},
+    {id: 'dri', name: 'Rico', store_id: 'finus-2', status: 'active', waiting: 1, held: 0, oldest_wait: ago(40), last_checked: ago(140), open_days: 20, next_month: 'closed', line_connected: true},
+    {id: 'dmi', name: 'Mino', store_id: 'finus-2', status: 'pending', waiting: null, held: null, last_checked: ago(6), open_days: 19, next_month: 'closed', line_connected: true}]}); }
+  if (path === '/refresh-now') return Promise.resolve({ok: true, refreshed: 4});
+  cache.demoVj ||= {id: 'dvj', name: 'VJ', store: '民生店', status: 'active', line_connected: true, confirm_notify: true, designer_can_toggle: false, notify_month: {sent: 3, skipped: 0},
+    settings: {template: 'custom', template_values: {cutSlots: ['12:30', '13:30', '14:30'], permColorSlots: ['12:00', '13:00'], sameDayCutoffMinutes: 30, cutMinutes: 60, permMinutes: 120}}};
+  if (path === '/overview') return Promise.resolve({designers: [jun, cache.demoVj], status: {now: new Date().toISOString(), snapshot_newest: iso(0, 3), snapshot_expires: iso(1, 9),
     past_daily_due: true, refreshed_today: true, stale_working_days: 0, open_cut_days: 22, months: [day(0).slice(0, 7)], held_slots: 3, waiting_for_jun: 2,
     line_events_24h: 41, links_24h: 6, designer_status: jun.status, alert_sent_today: false,
     jobs: {'jun-retention-cleanup': {status: 'succeeded', at: iso(0, -5)}, 'jun-snapshot-alert': {status: 'succeeded', at: iso(0, 5)}}}});

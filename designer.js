@@ -49,7 +49,7 @@ function grid(name, chosen, onlyHours) {
 let poll = null, pairing = null;
 async function render() {
   clearTimeout(poll);
-  let data; try { data = await api('/me'); } catch (e) { if (e.code !== 401) main.replaceChildren(card('暫時讀不到', h('p', null, '稍後再試。'))); return; }
+  let data; try { data = await api('/me'); data.months = (await api('/me/months').catch(() => null))?.months; } catch (e) { if (e.code !== 401) main.replaceChildren(card('暫時讀不到', h('p', null, '稍後再試。'))); return; }
   const me = data.me, steps = [];
   whoEl.textContent = me.name + '・' + (me.store || '');
   const st = {setup: '設定中', pending: '等峻核准', active: '已開放'}[me.status] || me.status;
@@ -154,6 +154,16 @@ async function render() {
     me.status === 'setup' ? h('button', {class: 'btn primary', disabled: !ready, onclick: async e => { e.target.disabled = true;
       try { await api('/me/submit', {method: 'POST', body: '{}'}); render(); } catch (err) { msg4.textContent = REASON[err.reason] || '送出失敗'; e.target.disabled = false; } }}, ready ? '送出給峻核准' : '完成上面所有項目後才能送出')
       : h('p', null, me.status === 'pending' ? '已送出，等峻核准。核准後客人就能在你的官方帳號預約。' : '已開放！'), msg4));
+  // V165: the designer opens their own next month after filling in isoPOS (manual; JUN can also open it).
+  if (me.profile && Array.isArray(data.months)) {
+    const ML = m => Number(m.slice(5, 7)) + '月', ST = {open: '已開放', approved: '已開放・載入中', closed: '還沒開放'}, msgMo = h('p', {class: 'warn'});
+    steps.push(card('開放月份', h('p', {class: 'muted small'}, '在 isoPOS 排好下個月的班（休假、上下班）之後，按「開放」，一小時內客人就約得到。'),
+      ...data.months.map(m => h('div', {class: 'item'}, h('strong', null, ML(m.month)), h('span', null, h('span', {class: 'muted small'}, ST[m.status] || m.status), ' ',
+        m.can_approve ? h('button', {class: 'btn', onclick: async e => { if (!confirm(`${ML(m.month)} 的班表已經在 isoPOS 排好了嗎？`)) return; e.target.disabled = true;
+          try { await api('/me/months/approve', {method: 'POST', body: JSON.stringify({month: m.month})}); render(); } catch { msgMo.textContent = '開放失敗，稍後再試'; e.target.disabled = false; } }}, '開放') : null,
+        m.can_revoke ? h('button', {class: 'btn', onclick: async e => { e.target.disabled = true;
+          try { await api('/me/months/revoke', {method: 'POST', body: JSON.stringify({month: m.month})}); render(); } catch { msgMo.textContent = '取消失敗（可能已經載入）'; e.target.disabled = false; } }}, '取消') : null))), msgMo));
+  }
   if (me.profile) steps.push(refreshCard);
   main.replaceChildren(...steps);
   // Refresh the checklist every 8 s, but never while someone is typing or has unsaved 配色與文字 changes.
