@@ -1,16 +1,12 @@
-.steps{max-width:640px;margin:0 auto;padding:4px 16px 0;display:flex;gap:6px;overflow-x:auto}
-.steps button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:999px;padding:6px 12px;white-space:nowrap;cursor:pointer}
+/* Designer page (shares tokens from style.css). */
+.steps{max-width:720px;margin:0 auto;padding:4px 20px 0;display:flex;gap:8px;overflow-x:auto}
+.steps button{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:var(--r-pill);min-height:40px;padding:0 14px;white-space:nowrap;cursor:pointer;font-size:var(--fs-sm)}
 .steps button.on{color:var(--surface);background:var(--mocha);border-color:var(--mocha)}
 .steps button.done{color:var(--ok)}
-label.f{display:grid;gap:6px;font-weight:700;font-size:14px}
-input[type=text],select,textarea{font:inherit;font-weight:400;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface);color:var(--ink);width:100%}
-textarea{min-height:72px;resize:vertical}
-.hint{font-weight:400;font-size:12px;color:var(--muted)}
-.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.slot{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-variant-numeric:tabular-nums;cursor:pointer;background:var(--surface)}
-.slot input{width:18px;height:18px;accent-color:var(--mocha)}
+.hint{font-weight:400;font-size:var(--fs-xs);color:var(--muted)}
+textarea{min-height:88px;resize:vertical}
 .pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
-.pal button{font:inherit;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:8px;display:grid;gap:6px;cursor:pointer;text-align:left}
+.pal button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:var(--r-ctl);padding:10px;display:grid;gap:6px;cursor:pointer;text-align:left;min-height:var(--tap)}
 .pal button.on{box-shadow:0 0 0 2px var(--ink)}
 .pal .bar{display:flex;height:18px;border-radius:6px;overflow:hidden}.pal .bar i{flex:1}
 .chat{border-radius:18px;padding:12px;display:grid;gap:10px;background:#FEEFDD}
@@ -20,13 +16,8 @@ textarea{min-height:72px;resize:vertical}
 .me{justify-self:end;background:#9FE07B;color:#1d1d1d;border-radius:14px;padding:8px 12px;font-size:14px}
 .cnt{font-size:12px;color:var(--muted);text-align:right;font-weight:400}
 .nav{display:flex;justify-content:space-between;gap:8px}
-.ok{color:var(--ok);font-weight:700}
-
 .card,label.f,.chat,.bub{min-width:0}
-textarea,input[type=text],select{max-width:100%}
-main{overflow-x:hidden}
-/* V145 designer page */
-p.warn{color:var(--warn);margin:0}p.ok{color:var(--ok);margin:0}
-.code{font-size:18px;font-weight:700;word-break:break-all}
-input[type=password]{font:inherit;font-weight:400;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface);color:var(--ink);max-width:100%}
-code{font-size:12px;background:var(--soft,#E8E5DE);padding:2px 4px;border-radius:4px}
+p.warn{color:var(--warn);margin:6px 0 0}p.ok{color:var(--ok);margin:6px 0 0;font-weight:600}
+.code{font-size:20px;font-weight:700;word-break:break-all;letter-spacing:.04em}
+.card ul{padding-left:20px;margin:8px 0}
+.card li{margin:4px 0}

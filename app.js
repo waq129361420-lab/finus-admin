@@ -26,6 +26,17 @@ function h(tag, attrs, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
   return el;
 }
+// V168: Lucide-style line icons (stroke only), replacing emoji. Built with createElementNS, no innerHTML.
+const ICONS = {msg: ['M7.9 20A9 9 0 1 0 4 16.1L2 22Z'], user: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0', 'M16 11l2 2 4-4'],
+  alert: ['m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3', 'M12 9v4', 'M12 17h.01'],
+  cal: ['M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z', 'M16 2v4', 'M8 2v4', 'M3 10h18'],
+  check: ['M20 6 9 17l-5-5'], circle: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0'], chev: ['m9 18 6-6-6-6']};
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+  for (const d of ICONS[name]) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.append(p); }
+  return s;
+}
 const show = (...nodes) => { main.replaceChildren(...(DEMO ? [h('div', {class: 'demo'}, '示範模式：以下是假資料，不是正式資料。')] : []), ...nodes.filter(n => n != null && n !== false)); };
 const card = (title, ...kids) => h('section', {class: 'card'}, title ? h('h2', null, title) : null, ...kids);
 const rows = list => h('dl', {class: 'rows'}, list.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
@@ -84,7 +95,7 @@ function onboardingParts(o) {
   const items = [['基本資料與 isoPOS', o.profile], ['綁定 LINE', o.line_bound], ['Webhook 驗證', o.webhook], ['本人配對', o.tester], ['小幫手回覆', o.test_reply], ['班表載入', o.schedule]];
   const act = (action, label, primary) => h('button', {class: 'btn' + (primary ? ' primary' : ''), onclick: () => confirmDecide(o, action, label)}, label);
   return [
-    h('ul', {class: 'muted small'}, ...items.map(([t, ok]) => h('li', null, h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○'), ' ', t))),
+    h('ul', {class: 'muted small'}, ...items.map(([t, ok]) => h('li', null, h('span', {class: 'mk ' + (ok ? 'ok' : 'muted')}, icon(ok ? 'check' : 'circle')), t))),
     o.line_name ? h('p', {class: 'muted small'}, `LINE：${o.line_name} ${o.line_id || ''}`) : null,
     o.line_bound ? webhookBox(o) : null,
     h('div', {class: 'actions'},
@@ -121,8 +132,8 @@ function confirmWebhook(o, mode) {
         h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true; msg.textContent = '切換中…';
           try {
             const r = await api('/designers/webhook', {method: 'POST', body: JSON.stringify({designer: o.designer, mode})});
-            const notes = [r.verified ? '✓ LINE 測試成功' : `⚠️ LINE 測試沒有成功（${r.statusCode ?? '沒有回應'}），請稍後在 LINE Developers 按 Verify 再確認`];
-            if (r.useWebhook === false) notes.push('⚠️ 「Use webhook」是關的：請到 LINE Developers → Messaging API 打開 Use webhook，客人的訊息才會送進來');
+            const notes = [r.verified ? 'LINE 測試成功' : `LINE 測試沒有成功（${r.statusCode ?? '沒有回應'}），請稍後在 LINE Developers 按 Verify 再確認`];
+            if (r.useWebhook === false) notes.push('「Use webhook」是關的：請到 LINE Developers → Messaging API 打開 Use webhook，客人的訊息才會送進來');
             if (toUs) notes.push('記得到「LINE 官方帳號」App → 設定 → 回應設定，關閉「自動回應訊息」');
             box.replaceChildren(card(toUs ? '已切換到小幫手' : '已退回原本設定', ...notes.map(t => h('p', {class: 'small'}, t)),
               h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: () => { close(); cache = {}; reload(); }}, '好'))));
@@ -364,7 +375,7 @@ function designerRow(d) {
   const x = health(d);
   return h('button', {class: 'drow', onclick: () => openPerson(d.id)}, avatar(d, x.tone),
     h('span', {class: 't'}, h('b', null, nameOf(d)), h('small', null, x.line)),
-    x.pill ? h('span', {class: 'pill' + (x.tone === 'ok' || x.tone === 'off' ? '' : ' warn')}, x.pill) : null, h('span', {class: 'chev'}, '›'));
+    x.pill ? h('span', {class: 'pill' + (x.tone === 'ok' || x.tone === 'off' ? '' : ' warn')}, x.pill) : null, h('span', {class: 'chev'}, icon('chev')));
 }
 function grouped(board) {
   const stores = [...new Set(board.map(d => d.store_id))];
@@ -377,19 +388,19 @@ async function home() {
   const [{board}, ov] = await Promise.all([api('/board'), cache.overview ? Promise.resolve(cache.overview) : api('/overview')]);
   cache.overview = ov; cache.board = board;
   const todo = [];
-  const item = (icon, tone, title, sub, onclick) => h('button', {class: 'todo', onclick}, h('span', {class: 'ico ' + tone}, icon), h('span', {class: 't'}, h('b', null, title), sub ? h('small', null, sub) : null), h('span', {class: 'chev'}, '›'));
+  const item = (ic, tone, title, sub, onclick) => h('button', {class: 'todo', onclick}, h('span', {class: 'ico ' + tone}, icon(ic)), h('span', {class: 't'}, h('b', null, title), sub ? h('small', null, sub) : null), h('span', {class: 'chev'}, icon('chev')));
   for (const d of board) {
     // JUN 2026-12-04: only what needs JUN himself. Other designers handle their own customers and months.
-    if (d.waiting && d.id === 'jun') todo.push(item('💬', 'w', `${nameOf(d)} 有 ${d.waiting} 位客人等回覆`, d.oldest_wait ? `最久等了 ${ago(d.oldest_wait)}` : '', () => openGuests(d.id, 'waiting')));
-    if (d.status === 'pending') todo.push(item('✋', 'a', `${nameOf(d)} 設定好了，等你核准`, STORE_LABEL[d.store_id] || '', () => openPerson(d.id)));
+    if (d.waiting && d.id === 'jun') todo.push(item('msg', 'w', `${nameOf(d)} 有 ${d.waiting} 位客人等回覆`, d.oldest_wait ? `最久等了 ${ago(d.oldest_wait)}` : '', () => openGuests(d.id, 'waiting')));
+    if (d.status === 'pending') todo.push(item('user', 'a', `${nameOf(d)} 設定好了，等你核准`, STORE_LABEL[d.store_id] || '', () => openPerson(d.id)));
     const x = health(d);
-    if (x.tone === 'bad') todo.push(item('⚠️', 'w', `${nameOf(d)} ${x.line}`, 'isoPOS 可能讀不到他的班表，請跟 Claude 說', () => openPerson(d.id)));
+    if (x.tone === 'bad') todo.push(item('alert', 'w', `${nameOf(d)} ${x.line}`, 'isoPOS 可能讀不到他的班表，請跟 Claude 說', () => openPerson(d.id)));
     if (d.id === 'jun' && d.next_month === 'closed' && tpeDay() >= 20)
-      todo.push(item('📅', 'a', `${nameOf(d)} 的 ${monthLabel(nextMonthKey())} 還沒開放`, 'isoPOS 排好班後，按開放客人才約得到', () => openPerson(d.id)));
+      todo.push(item('cal', 'a', `${nameOf(d)} 的 ${monthLabel(nextMonthKey())} 還沒開放`, 'isoPOS 排好班後，按開放客人才約得到', () => openPerson(d.id)));
   }
-  for (const t of summarize(ov?.status).filter(t => !/空位|更新/.test(t))) todo.push(item('⚠️', 'w', `峻：${t}`, '', () => openPerson('jun')));
+  for (const t of summarize(ov?.status).filter(t => !/空位|更新/.test(t))) todo.push(item('alert', 'w', `峻：${t}`, '', () => openPerson('jun')));
   show(
-    h('div', {class: 'card'}, h('h2', null, '今天要處理'), ...(todo.length ? todo : [h('p', {class: 'ok-line'}, '✓ 目前沒有要處理的事')])),
+    h('div', {class: 'card'}, h('h2', null, '今天要處理'), ...(todo.length ? todo : [h('p', {class: 'ok-line'}, icon('check'), '目前沒有要處理的事')])),
     ...grouped(board),
     refreshLine()
   );
@@ -462,12 +473,12 @@ async function waitingList() {
     ...(refs.length > 1 ? [h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => confirmResolveAll(refs)}, `全部已回覆（${refs.length} 位）`))] : []),
     ...(list?.length ? list.map(w => h('div', {class: 'item'}, h('span', {class: 'av'}, String(w.name || '客').slice(0, 1)),
       h('div', {class: 't'}, h('div', null, w.name), h('div', {class: 'muted small'}, '等了 ' + ago(w.since))),
-      w.ref ? h('button', {class: 'btn primary', onclick: () => confirmResolve(w)}, '已回覆') : null)) : [h('p', {class: 'ok-line'}, '✓ 沒有客人在等')])),
+      w.ref ? h('button', {class: 'btn primary', onclick: () => confirmResolve(w)}, '已回覆') : null)) : [h('p', {class: 'ok-line'}, icon('check'), '沒有客人在等')])),
     h('p', {class: 'muted small'}, `在 LINE 回完客人後按「已回覆」，小幫手就會恢復回覆這位客人。`)];
 }
 async function holdsList() {
   const {holds: list} = await api('/holds' + dq());
-  if (!list?.length) return [card(null, h('p', {class: 'ok-line'}, '✓ 沒有未確認的保留'))];
+  if (!list?.length) return [card(null, h('p', {class: 'ok-line'}, icon('check'), '沒有未確認的保留'))];
   const byDay = {};
   for (const x of list) (byDay[x.day] ||= []).push(x);
   return [card(null, ...Object.entries(byDay).flatMap(([day, items]) => [h('div', {class: 'day'}, dayLabel(day)),

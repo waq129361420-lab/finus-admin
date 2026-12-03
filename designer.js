@@ -43,7 +43,18 @@ function login(message) {
 const DEV_URL = 'https://developers.line.biz/console/', OA_URL = 'https://manager.line.biz/';
 const link = u => h('a', {href: u, target: '_blank', rel: 'noopener', style: {wordBreak: 'break-all'}}, u);
 const agoText = v => { const m = Math.max(0, Math.round((Date.now() - Date.parse(v)) / 60000)); return !Number.isFinite(m) ? '' : m < 60 ? `${m} 分鐘` : m < 1440 ? `${Math.floor(m / 60)} 小時` : `${Math.floor(m / 1440)} 天`; };
-const mark = ok => h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○');
+// V168: Lucide-style line icons (stroke only), replacing emoji. Built with createElementNS, no innerHTML.
+const ICONS = {msg: ['M7.9 20A9 9 0 1 0 4 16.1L2 22Z'], user: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0', 'M16 11l2 2 4-4'],
+  alert: ['m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3', 'M12 9v4', 'M12 17h.01'],
+  cal: ['M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z', 'M16 2v4', 'M8 2v4', 'M3 10h18'],
+  check: ['M20 6 9 17l-5-5'], circle: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0'], chev: ['m9 18 6-6-6-6']};
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+  for (const d of ICONS[name]) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.append(p); }
+  return s;
+}
+const mark = ok => h('span', {class: 'mk ' + (ok ? 'ok' : 'muted')}, icon(ok ? 'check' : 'circle'));
 function grid(name, chosen, onlyHours) {
   return h('div', {class: 'grid3'}, ...HOURS.filter(t => !onlyHours || t.endsWith(':00')).map(t => h('label', {class: 'slot'}, h('input', {type: 'checkbox', name, value: t, checked: chosen.includes(t)}), t)));
 }
@@ -160,7 +171,7 @@ async function render() {
   if (['active', 'paused'].includes(me.status)) {
     const wl = data.waiting || [], msgW = h('p', {class: 'warn'});
     steps.unshift(card(`等你回覆 ${wl.length} 位`,
-      wl.length ? h('p', {class: 'muted small'}, '在 LINE 回完客人後按「已回覆」，小幫手就會繼續幫你回覆這位客人。客人等超過 1 小時，小幫手會用 LINE 提醒你一次。') : h('p', {class: 'ok'}, '✓ 沒有客人在等'),
+      wl.length ? h('p', {class: 'muted small'}, '在 LINE 回完客人後按「已回覆」，小幫手就會繼續幫你回覆這位客人。客人等超過 1 小時，小幫手會用 LINE 提醒你一次。') : h('p', {class: 'ok-line'}, icon('check'), '沒有客人在等'),
       ...wl.map(w => h('div', {class: 'item'}, h('div', null, h('strong', null, w.name), h('div', {class: 'muted small'}, '等了 ' + agoText(w.since))),
         h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true;
           try { await api('/me/waiting/resolve', {method: 'POST', body: JSON.stringify({ref: w.ref})}); render(); }
