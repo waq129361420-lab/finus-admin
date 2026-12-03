@@ -46,7 +46,7 @@ const mark = ok => h('span', {class: ok ? 'ok' : 'muted'}, ok ? '✓' : '○');
 function grid(name, chosen, onlyHours) {
   return h('div', {class: 'grid3'}, ...HOURS.filter(t => !onlyHours || t.endsWith(':00')).map(t => h('label', {class: 'slot'}, h('input', {type: 'checkbox', name, value: t, checked: chosen.includes(t)}), t)));
 }
-let poll = null;
+let poll = null, pairing = null;
 async function render() {
   clearTimeout(poll);
   let data; try { data = await api('/me'); } catch (e) { if (e.code !== 401) main.replaceChildren(card('暫時讀不到', h('p', null, '稍後再試。'))); return; }
@@ -136,10 +136,15 @@ async function render() {
     }}, me.line_bound ? '換一組金鑰' : '檢查並綁定'),
     h('p', {class: 'muted small'}, '金鑰會加密保存，送出後不會再顯示，也不會出現在任何聊天或畫面。')));
   // 3. 本人測試
+  // The checklist refreshes every 8 s; the pairing code is kept (valid 30 minutes) so it no longer disappears.
   const codeBox = h('p', {class: 'code'});
+  const showCode = () => { if (pairing && pairing.until > Date.now()) { const m = Math.max(1, Math.ceil((pairing.until - Date.now()) / 60000));
+    codeBox.replaceChildren(`傳這句給你的官方帳號：FINUS測試 ${pairing.code}`, h('br'), h('span', {class: 'muted small'}, `（${m} 分鐘內有效，只能用一次）`), ' ',
+      h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText('FINUS測試 ' + pairing.code); e.target.textContent = '已複製'; }}, '複製')); } };
+  showCode();
   steps.push(card('3 本人測試',
     h('p', {class: 'small'}, '先用你自己的手機加入你的官方帳號，然後：'),
-    h('button', {class: 'btn', onclick: async () => { try { const r = await api('/me/pairing', {method: 'POST', body: '{}'}); codeBox.textContent = `傳這句給你的官方帳號：FINUS測試 ${r.code}`; } catch { codeBox.textContent = '產生失敗，稍後再試'; } }}, '產生配對碼'), codeBox,
+    h('button', {class: 'btn', onclick: async () => { try { const r = await api('/me/pairing', {method: 'POST', body: '{}'}); pairing = {code: r.code, until: Date.now() + 30 * 60000}; showCode(); } catch { codeBox.textContent = '產生失敗，稍後再試'; } }}, '產生配對碼'), codeBox,
     h('p', {class: 'small'}, '收到「連線成功」後，再傳「快速預約」從頭試一次。'),
     h('p', {class: 'muted small'}, '還沒核准前，小幫手只會回你本人，客人傳訊息不會收到回覆。')));
   // 4. 送出
