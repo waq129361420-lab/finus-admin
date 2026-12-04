@@ -171,7 +171,7 @@ async function render() {
   if (['active', 'paused'].includes(me.status)) {
     const wl = data.waiting || [], msgW = h('p', {class: 'warn'});
     steps.unshift(card(`等你回覆 ${wl.length} 位`,
-      wl.length ? h('p', {class: 'muted small'}, '在 LINE 回完客人後按「已回覆」，小幫手就會繼續幫你回覆這位客人。客人等超過 1 小時，小幫手會用 LINE 提醒你一次。') : h('p', {class: 'ok-line'}, icon('check'), '沒有客人在等'),
+      wl.length ? h('p', {class: 'muted small'}, '在 LINE 回完客人後按「已回覆」，小幫手就會繼續幫你回覆這位客人。沒按也沒關係：客人等滿 24 小時，小幫手會自動接手。') : h('p', {class: 'ok-line'}, icon('check'), '沒有客人在等'),
       ...wl.map(w => h('div', {class: 'item'}, h('div', null, h('strong', null, w.name), h('div', {class: 'muted small'}, '等了 ' + agoText(w.since))),
         h('button', {class: 'btn primary', onclick: async e => { e.target.disabled = true;
           try { await api('/me/waiting/resolve', {method: 'POST', body: JSON.stringify({ref: w.ref})}); render(); }
