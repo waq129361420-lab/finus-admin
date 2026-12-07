@@ -12,9 +12,9 @@ const store = {get: () => { try { return sessionStorage.getItem('finus_designer_
 const MINUTES = []; for (let m = 30; m <= 300; m += 30) MINUTES.push(m); // V155 服務時間 choices (same as isoPOS)
 const HOURS = []; for (let m = 12 * 60; m <= 20 * 60 + 30; m += 30) HOURS.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + (m % 60 ? '30' : '00'));
 const REASON = {employee_taken: '這個 isoPOS 名字已經有人用了', unknown_employee: '請從清單選 isoPOS 名字', invalid_slots: '時段格式不對（燙染只能整點）', invalid_name: '稱呼請填 1～12 個字',
-  not_editable: '現在不能修改，請找峻', employee_locked: '已開放後 isoPOS 名字不能改，請找峻', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
+  not_editable: '現在不能修改，請找 JUN', employee_locked: '已開放後 isoPOS 名字不能改，請找 JUN', secret_format: 'Channel secret 格式不對（32 碼英數字）', token_format: 'Channel access token 格式不對，請整段複製',
   token_rejected: 'LINE 不接受這組 access token，請重新發行後再貼', line_unreachable: '暫時連不到 LINE，稍後再試', bot_in_use: '這個 LINE 官方帳號已經綁在別人身上',
-  checklist_incomplete: '還有項目沒完成', invalid_minutes: '服務時間請選 30～300 分鐘', not_allowed: '峻還沒允許你自己開關，需要時請找峻', not_invited: '這個 Gmail 沒有被邀請，請找峻確認', invite_expired: '邀請已過期，請峻重新寄一次', disabled: '這個帳號已停用'};
+  checklist_incomplete: '還有項目沒完成', invalid_minutes: '服務時間請選 30～300 分鐘', not_allowed: 'JUN 還沒允許你自己開關，需要時請找 JUN', not_invited: '這個 Gmail 沒有被邀請，請找 JUN 確認', invite_expired: '邀請已過期，請 JUN 重新寄一次', disabled: '這個帳號已停用'};
 // V146 店長代管: the owner opened this page from the owner backend (no designer login). Short session (1 hour).
 const ownerMode = () => { try { return sessionStorage.getItem('finus_designer_owner') === '1'; } catch { return false; } };
 function backToOwner() { store.set(null); try { sessionStorage.removeItem('finus_designer_owner'); } catch {} location.href = 'index.html#designers'; throw {code: 401}; }
@@ -28,9 +28,9 @@ async function api(path, init = {}) {
 }
 function login(message) {
   whoEl.textContent = '設計師設定';
-  main.replaceChildren(card('用 Google 登入', h('p', null, '請用峻邀請你的 Gmail 登入。只有那個 Gmail 進得來。'),
+  main.replaceChildren(card('用 Google 登入', h('p', null, '請用 JUN 邀請你的 Gmail 登入。只有那個 Gmail 進得來。'),
     message ? h('p', {class: 'warn'}, message) : null,
-    CFG.GOOGLE_CLIENT_ID ? h('div', {id: 'gbtn'}) : h('p', {class: 'muted'}, 'Google 登入還沒設定好，請找峻。'),
+    CFG.GOOGLE_CLIENT_ID ? h('div', {id: 'gbtn'}) : h('p', {class: 'muted'}, 'Google 登入還沒設定好，請找 JUN。'),
     CFG.GOOGLE_CLIENT_ID ? h('p', {class: 'muted small'}, '手機按了沒反應或一片空白？', h('button', {class: 'btn', onclick: googleRedirect}, '改用整頁登入')) : null));
   if (!CFG.GOOGLE_CLIENT_ID) return;
   const ready = () => {
@@ -64,7 +64,7 @@ async function render() {
   let data; try { data = await api('/me'); data.months = (await api('/me/months').catch(() => null))?.months; if (['active', 'paused'].includes(data.me?.status)) data.waiting = (await api('/me/waiting').catch(() => null))?.waiting; } catch (e) { if (e.code !== 401) main.replaceChildren(card('暫時讀不到', h('p', null, '稍後再試。'))); return; }
   const me = data.me, steps = [];
   whoEl.textContent = me.name + '・' + (me.store || '');
-  const st = {setup: '設定中', pending: '等峻核准', active: '已開放', paused: '自動回覆暫停中'}[me.status] || me.status;
+  const st = {setup: '設定中', pending: '等 JUN 核准', active: '已開放', paused: '自動回覆暫停中'}[me.status] || me.status;
   // V160 立即更新: re-read my today and tomorrow from isoPOS now.
   const msgR = h('p', {class: 'muted small'}, '今天和明天每 10 分鐘會自動從 isoPOS 更新。剛在 isoPOS 改了預約、班表，可以按一下馬上更新。');
   const refreshCard = card('從 isoPOS 更新', msgR, h('button', {class: 'btn', onclick: async e => {
@@ -89,7 +89,7 @@ async function render() {
   const cut = me.slots?.cutSlots || [], perm = me.slots?.permColorSlots || [];
   steps.push(card(['active', 'paused'].includes(me.status) ? '基本資料與時段' : '1 基本資料與時段',
     h('label', {class: 'f'}, '稱呼（客人看到的名字）', nameI),
-    h('label', {class: 'f'}, '你在 isoPOS 的名字', sel, h('span', {class: 'hint'}, lockEmployee ? '已開放後不能改；要改請找峻。' : '名單每小時從 isoPOS 更新；找不到自己請找峻。')),
+    h('label', {class: 'f'}, '你在 isoPOS 的名字', sel, h('span', {class: 'hint'}, lockEmployee ? '已開放後不能改；要改請找 JUN。' : '名單每小時從 isoPOS 更新；找不到自己請找 JUN。')),
     h('p', {class: 'muted small'}, '上班時間 12:00～20:30。'),
     h('div', {class: 'f'}, '洗剪可約時段', grid('cut', cut)), h('div', {class: 'f'}, '燙染可約時段（整點）', grid('perm', perm, true)),
     msg1, editable ? h('button', {class: 'btn primary', onclick: async e => {
@@ -127,7 +127,7 @@ async function render() {
     h('p', null, '目前：', h('strong', null, notifyOn ? '已打開' : '已關閉'),
       me.notify ? `（本月已送出 ${me.notify.sentThisMonth} 則）` : ''),
     msgN,
-    mayToggle ? null : h('p', {class: 'muted small'}, '峻還沒允許你自己開關，需要時請找峻。'),
+    mayToggle ? null : h('p', {class: 'muted small'}, 'JUN 還沒允許你自己開關，需要時請找 JUN。'),
     h('button', {class: 'btn primary', disabled: !mayToggle, onclick: e => setNotify(!notifyOn, e.target)}, notifyOn ? '關閉通知' : '打開通知')));
   // 2. 綁定 LINE
   const msg2 = h('p', {class: 'warn'});
@@ -138,8 +138,8 @@ async function render() {
       h('li', null, '用 Safari / Chrome 打開 ', link(DEV_URL), '，用管理你官方帳號的 LINE 登入 → Providers → 你的官方帳號 → Messaging API 類型的 channel'),
       h('li', null, '「Basic settings」分頁複製 Channel secret；「Messaging API」分頁最下面複製 Channel access token，貼到下面按「檢查並綁定」。',
         h('strong', null, '已經有 token 就直接複製，不要按 Reissue'), '（會讓舊的連線馬上失效）'),
-      h('li', null, h('strong', null, 'Webhook 不用自己設定'), '：綁好後跟峻說，峻會在後台按「切換到小幫手」。切換後客人的訊息就改由小幫手處理，原本的設定會先記下來，隨時可以退回。',
-        h('span', {class: 'muted'}, '（峻請你手動設定時才用：', h('code', {style: {wordBreak: 'break-all'}}, data.webhookUrl), ' ', h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText(data.webhookUrl); e.target.textContent = '已複製'; }}, '複製'), '）')),
+      h('li', null, h('strong', null, 'Webhook 不用自己設定'), '：綁好後跟 JUN 說，JUN 會在後台按「切換到小幫手」。切換後客人的訊息就改由小幫手處理，原本的設定會先記下來，隨時可以退回。',
+        h('span', {class: 'muted'}, '（JUN 請你手動設定時才用：', h('code', {style: {wordBreak: 'break-all'}}, data.webhookUrl), ' ', h('button', {class: 'btn', onclick: e => { navigator.clipboard?.writeText(data.webhookUrl); e.target.textContent = '已複製'; }}, '複製'), '）')),
       h('li', null, '打開 ', link(OA_URL), ' → 你的官方帳號 → 設定 → 回應設定：關閉「自動回應訊息」')),
     h('label', {class: 'f'}, 'Channel secret', sec), h('label', {class: 'f'}, 'Channel access token', tok), msg2,
     h('button', {class: 'btn primary', onclick: async e => {
@@ -165,8 +165,8 @@ async function render() {
   const msg4 = h('p', {class: 'warn'});
   steps.push(card('4 送出核准',
     me.status === 'setup' ? h('button', {class: 'btn primary', disabled: !ready, onclick: async e => { e.target.disabled = true;
-      try { await api('/me/submit', {method: 'POST', body: '{}'}); render(); } catch (err) { msg4.textContent = REASON[err.reason] || '送出失敗'; e.target.disabled = false; } }}, ready ? '送出給峻核准' : '完成上面所有項目後才能送出')
-      : h('p', null, me.status === 'pending' ? '已送出，等峻核准。核准後客人就能在你的官方帳號預約。' : '已開放！'), msg4));
+      try { await api('/me/submit', {method: 'POST', body: '{}'}); render(); } catch (err) { msg4.textContent = REASON[err.reason] || '送出失敗'; e.target.disabled = false; } }}, ready ? '送出給 JUN 核准' : '完成上面所有項目後才能送出')
+      : h('p', null, me.status === 'pending' ? '已送出，等 JUN 核准。核准後客人就能在你的官方帳號預約。' : '已開放！'), msg4));
   // V166: once open, the designer handles their own customers and can pause today (JUN is not involved).
   if (['active', 'paused'].includes(me.status)) {
     const wl = data.waiting || [], msgW = h('p', {class: 'warn'});
@@ -180,7 +180,7 @@ async function render() {
     steps.unshift(card('自動回覆', h('p', {class: 'small'}, h('strong', null, paused ? '今天暫停中：客人傳訊息小幫手不會回，要你自己回。明天早上 8 點自動恢復。' : '開著：客人在 LINE 可以自己約。')),
       h('button', {class: 'btn', onclick: async e => { e.target.disabled = true;
         try { await api('/me/pause', {method: 'POST', body: JSON.stringify({on: !paused})}); render(); }
-        catch (err) { msgP.textContent = err.reason === 'not_paused_today' ? '這是峻幫你關的，要打開請找峻。' : '沒有完成，稍後再試'; e.target.disabled = false; } }}, paused ? '恢復自動回覆' : '今天暫停'), msgP));
+        catch (err) { msgP.textContent = err.reason === 'not_paused_today' ? '這是 JUN 幫你關的，要打開請找 JUN。' : '沒有完成，稍後再試'; e.target.disabled = false; } }}, paused ? '恢復自動回覆' : '今天暫停'), msgP));
   }
   // V165: the designer opens their own next month after filling in isoPOS (manual; JUN can also open it).
   if (me.profile && Array.isArray(data.months)) {

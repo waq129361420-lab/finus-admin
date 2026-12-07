@@ -15,7 +15,7 @@ let token = null, current = 'home', cache = {};
 // V144: holds and waiting can be viewed per designer; tabs show when more than one designer is active or paused.
 let viewDesigner = 'jun';
 const dq = () => viewDesigner === 'jun' ? '' : '?designer=' + encodeURIComponent(viewDesigner);
-const whoName = () => viewDesigner === 'jun' ? '峻' : ((cache.overview?.designers || []).find(d => d.id === viewDesigner)?.name || viewDesigner);
+const whoName = () => viewDesigner === 'jun' ? 'JUN' : ((cache.overview?.designers || []).find(d => d.id === viewDesigner)?.name || viewDesigner);
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -356,7 +356,7 @@ let personId = null, guestView = 'waiting';
 const reload = () => go(current);
 const tpeHour = () => Number(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Taipei', hour: '2-digit', hourCycle: 'h23'}).format(new Date()));
 const tpeDay = () => Number(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Taipei', day: '2-digit'}).format(new Date()));
-const nameOf = d => d.id === 'jun' ? '峻' : (d.name || d.id);
+const nameOf = d => d.id === 'jun' ? 'JUN' : (d.name || d.id);
 const STORE_LABEL = {'finus-1': '民生店', 'finus-2': '安東店'};
 const monthLabel = m => Number(String(m).slice(5, 7)) + '月';
 const nextMonthKey = () => { const t = new Date(Date.now() + 8 * 3600e3); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() + 1); return t.toISOString().slice(0, 7); };
@@ -398,7 +398,7 @@ async function home() {
     if (d.id === 'jun' && d.next_month === 'closed' && tpeDay() >= 20)
       todo.push(item('cal', 'a', `${nameOf(d)} 的 ${monthLabel(nextMonthKey())} 還沒開放`, 'isoPOS 排好班後，按開放客人才約得到', () => openPerson(d.id)));
   }
-  for (const t of summarize(ov?.status).filter(t => !/空位|更新/.test(t))) todo.push(item('alert', 'w', `峻：${t}`, '', () => openPerson('jun')));
+  for (const t of summarize(ov?.status).filter(t => !/空位|更新/.test(t))) todo.push(item('alert', 'w', `JUN：${t}`, '', () => openPerson('jun')));
   show(
     h('div', {class: 'card'}, h('h2', null, '今天要處理'), ...(todo.length ? todo : [h('p', {class: 'ok-line'}, icon('check'), '目前沒有要處理的事')])),
     ...grouped(board),
@@ -497,8 +497,7 @@ async function shop() {
       ...ready.map(d => h('div', {class: 'item'}, h('div', null, nameOf(d)),
         h('span', {class: 'tag' + (d.next_month === 'closed' ? ' warn' : '')}, d.next_month === 'open' ? `${monthLabel(nm)} 已開放` : d.next_month === 'approved' ? '已開放・載入中' : '還沒開放'))),
       msg,
-      h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: () => confirmMonthAll(nm)}, `${monthLabel(nm)} 全部設計師一次開放`))),
-    onb ? inviteCard(onb.stores) : null);
+      h('div', {class: 'actions'}, h('button', {class: 'btn primary', onclick: () => confirmMonthAll(nm)}, `${monthLabel(nm)} 全部設計師一次開放`))));
 }
 const MONTH = {open: '已開放', approved: '已開放・載入中', closed: '還沒開放'};
 function monthsCard(d, months) {
