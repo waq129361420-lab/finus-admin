@@ -295,11 +295,40 @@ function offpeakCard(d) {
     sw('mon_thu', '一到四', '禮拜一到禮拜四加開', !o.season),
     sw('all_days', '全時段', '每天都加開（含週末）', !o.season),
     h('ul', {class: 'muted small'},
-      h('li', null, `加開的時段在預約日前 ${days} 天 00:00 開放。`),
+      h('li', null, Number.isInteger(o.weekend_days_before) && o.weekend_days_before !== days ? `加開的時段：禮拜一到四在預約日前 ${days} 天、禮拜五六日在前 ${o.weekend_days_before} 天 00:00 開放。` : `加開的時段在預約日前 ${days} 天 00:00 開放。`),
       h('li', null, '下面勾選的整點，沒人約燙染時也開給洗剪；每個時段只能約一項（洗剪或燙染），先約到的那位，這個時段就不再開放。'),
       h('li', null, '下面勾選的半點也開給燙染（燙染最晚 18:00 開始）。半點有人約洗剪就不開燙染，有人約燙染就不開洗剪。'),
       h('li', null, '關掉後馬上回到平常規則，已經約好的不受影響。只有你的帳號有淡季模式。')),
     offpeakHours(d, o));
+}
+// V174 過年旺季 (JUN only): one switch; the dates and rules were set with JUN (ask Claude to change them).
+const md = s => { const m = String(s || '').match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${Number(m[1])}/${Number(m[2])}` : '—'; };
+function peakCard(d) {
+  const p = d.peak || {}, on = p.on === true;
+  const ranges = (p.peakDays || []).map(r => `${md(r[0])}～${md(r[1])}`).join('、') || '—';
+  return h('details', {class: 'card more'}, h('summary', null, '過年旺季・', on ? '已打開' : '已關閉'),
+    h('div', {class: 'item'},
+      h('div', null, h('strong', null, '過年旺季開關'), h('div', {class: 'muted small'}, `${md(p.windowFrom)}～${md(p.windowTo)} 期間生效，其他日子不受影響`)),
+      h('div', {class: 'row'}, h('span', {class: 'tag' + (on ? '' : ' warn')}, on ? '已打開' : '已關閉'),
+        h('button', {class: 'btn', onclick: () => confirmPeak(d, !on)}, on ? '關閉' : '打開'))),
+    h('ul', {class: 'small'},
+      h('li', null, `燙染：${md(p.windowFrom)}～${md(p.windowTo)} 每 30 分鐘都可以約，最晚 18:00 開始。`),
+      h('li', null, `洗剪：${ranges} 只開 ${p.cutFrom || '17:30'} 以後（含 ${p.cutFrom || '17:30'}），卡片會請客人私訊峻問有沒有其他空檔。其他日子照平常。`),
+      (p.closedTimes || []).length ? h('li', null, `${md(p.closedFrom)}～${md(p.closedTo)}：${p.closedTimes.join('、')} 不開放任何預約。`) : null),
+    h('p', {class: 'muted small'}, '時段在 isoPOS 有人就不會開，已經約好的不受影響。要改日期或規則，請跟 Claude 說。'));
+}
+function confirmPeak(d, on) {
+  const close = () => box.remove();
+  const box = h('div', {class: 'overlay', onclick: e => { if (e.target === box) close(); }},
+    card(`${on ? '打開' : '關閉'}「過年旺季」？`,
+      h('p', null, on ? '打開後，旺季期間的時段馬上照旺季規則開放。' : '關閉後，馬上回到平常規則，已經約好的不受影響。'),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: close}, '取消'),
+        h('button', {class: 'btn primary', onclick: async e => {
+          e.target.disabled = true;
+          try { await api('/peak', {method: 'POST', body: JSON.stringify({designer: d.id, on})}); close(); delete cache.overview; reload(); }
+          catch (err) { close(); oops(err); }
+        }}, on ? '打開' : '關閉'))));
+  document.body.append(box);
 }
 // V150: which hours 淡季 opens (JUN: 「12:00 不加開洗剪」「12:30 可以加開燙」).
 function offpeakHours(d, o) {
@@ -450,6 +479,7 @@ async function person() {
       ...(b.id !== 'jun' ? [['服務時間', `洗剪 ${Number.isInteger(v.cutMinutes) ? v.cutMinutes : 60}・燙染 ${Number.isInteger(v.permMinutes) ? v.permMinutes : 90} 分鐘`]] : [])]),
       h('p', {class: 'muted small'}, b.id === 'jun' ? '要改時段，請跟 Claude 說。' : '設計師在自己的設定頁可以改。')) : null,
     b.id === 'jun' && d.offpeak ? offpeakCard(d) : null,
+    b.id === 'jun' && d.peak ? peakCard(d) : null,
     look && look.theme ? appearanceCard(look) : null,
     o && !open ? card('設定進度', ...onboardingParts(o)) : null,
     o && open ? h('details', {class: 'card more'}, h('summary', null, 'LINE 和其他操作'), ...onboardingParts(o)) : null);
@@ -602,6 +632,8 @@ function demo(path, init) {
   jun.offpeak ||= {season: false, mon_thu: false, all_days: false, days_before: 2, cut_hours: ['13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], perm_halves: ['12:30', '13:30', '14:30', '15:30', '16:30', '17:30']};
   if (path.startsWith('/appearance')) { if (init?.method === 'POST') { jun.look = JSON.parse(init.body); return Promise.resolve({ok: true}); } return Promise.resolve(jun.look || {theme: 'greige', texts: {}, name: '峻'}); }
   if (path === '/offpeak/hours') { const b = JSON.parse(init.body); jun.offpeak.cut_hours = b.cutHours; jun.offpeak.perm_halves = b.permHalves; return Promise.resolve({ok: true}); }
+  jun.peak ||= {on: false, windowFrom: '2027-01-01', windowTo: '2027-02-06', peakDays: [['2027-01-15', '2027-01-17'], ['2027-01-22', '2027-02-06']], cutFrom: '17:30', closedFrom: '2027-01-15', closedTo: '2027-02-06', closedTimes: ['14:30']};
+  if (path === '/peak') { jun.peak.on = JSON.parse(init.body).on; return Promise.resolve({ok: true}); }
   if (path === '/offpeak') { const b = JSON.parse(init.body); jun.offpeak[b.switch] = b.on; return Promise.resolve({ok: true}); }
   if (path === '/onboarding') return Promise.resolve({stores: [{id: 'finus-1', label: '民生店', branchId: 1}, {id: 'finus-2', label: '安東店', branchId: 2}], designers: (window.demoOnb ||= [{designer: 'dmi', name: 'Mino', status: 'pending', store: '安東店', email: 'mino@example.com', profile: true, line_bound: true, line_name: 'Mino 的店', line_id: '@123abc', webhook_state: {mode: null, previous_host: 'gpt-pilot.example.co'}, webhook: true, tester: true, test_reply: true, schedule: true}])});
   if (path === '/designers/webhook') { const b = JSON.parse(init.body); const o = window.demoOnb.find(x => x.designer === b.designer); o.webhook_state = {...(o.webhook_state || {}), mode: b.mode, previous_host: 'gpt-pilot.example.co'}; return Promise.resolve({ok: true, mode: b.mode, verified: true, statusCode: 200, useWebhook: true}); }
